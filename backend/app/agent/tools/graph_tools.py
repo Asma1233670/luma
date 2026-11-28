@@ -72,7 +72,7 @@ def similar_entities(db: LumaDB, query: str, *, label: str | None = None, limit:
     """Names that look like `query`. READ-ONLY hints: never resolves or writes anything.
 
     Kept deliberately conservative: exact label scope when given, a bounded candidate
-    set, and a score so the agent can say "Did you mean ...?" instead of guessing.
+    set, and a score so the agent can ask one short natural question instead of guessing.
     """
     q = folded(query)
     if len(q) < 3:
@@ -252,9 +252,11 @@ def find_entities(ctx: RunContextWrapper[LumaContext], query: str, label: str | 
     if not matches:
         suggestions = similar_entities(db, q, label=label)
         if suggestions:
-            names = ", ".join(repr(s["name"]) for s in suggestions)
+            names = ", ".join(s["name"] for s in suggestions)
             return {"matches": [], "did_you_mean": [s["name"] for s in suggestions],
-                    "candidates": suggestions, "hint": f"Nothing called {q!r}. Did you mean {names}?"}
+                    "candidates": suggestions,
+                    "hint": (f"Nothing called {q!r}. Close names: {names}. "
+                             "Use one only if it clearly matches; otherwise ask one short natural question.")}
     return {"matches": matches}
 
 

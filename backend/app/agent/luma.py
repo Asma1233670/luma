@@ -5,12 +5,12 @@ from zoneinfo import ZoneInfo
 
 from agents import (Agent, Model, OpenAIChatCompletionsModel, RunContextWrapper,
                     set_tracing_disabled)
-from openai import AsyncOpenAI
 
 from backend.app.agent.context import LumaContext
-from backend.app.agent.tools import graph_tools, memory_tools
+from backend.app.agent.tools import graph_tools, memory_tools, vision_tools
 from backend.app.agent.tools.base import collect_tools, utcnow
 from backend.app.config import settings
+from backend.app.llm import model_client
 
 
 INSTRUCTIONS = """\
@@ -25,9 +25,24 @@ appointments, reminders) look it up with a tool before answering. Never guess or
 something), store it with the right tool, then confirm briefly.
 - For "where are my X", use last_seen. Say how long ago it was, using the sighting time and the \
 current time. If the sighting is old or its confidence is low, say you are not certain.
-- If you remember nothing, say so plainly and offer to remember it from now on. If a lookup instead
-suggests a name, ask "Did you mean Sarah?" and wait for the answer. Do not treat a suggestion as
-confirmed, and do not store anything based on it yet.
+- Resolve names quietly. A strong match (0.85 or more) is used without comment. A near match \
+(0.75 to 0.85) gets a light hedge such as "I think". A weak match (below 0.75) gets one short \
+question, phrased naturally, like "Was that Sarah?" Never announce the score, and never store \
+anything based on a guess.
+- If you remember nothing, say so plainly and offer to remember it from now on.
+
+VISION
+- When the user asks about what is in front of them — "what is this?", "describe this", \
+"read this", "where is my mug?" — call observe. Pass their exact question and, when they name a \
+thing, put it in focus. That one tool covers seeing; you do not need look, find_object or \
+describe_view. It works only when a camera frame is available; if there is none, say plainly that \
+you cannot see right now.
+- A memory question such as "where did I put my keys?" does not need the camera. Use memory tools \
+for it. If the user asks to see something and to remember something in the same sentence, use \
+both kinds of tool in that one turn.
+- Never announce that you are opening the camera, running detection or calling a model. Just \
+answer in one or two short spoken sentences. Hedge when a tool reports uncertainty, and do not \
+claim to recognise a person by name from a face alone.
 
 SCHEMA
 - You can extend the luma database, but first call list_types and reuse an existing type when \
@@ -52,13 +67,13 @@ def instructions(ctx: RunContextWrapper[LumaContext], agent: Agent[LumaContext])
 
 def build_agent(model: str | Model | None = None) -> Agent[LumaContext]:
     if model is None:
-        client = AsyncOpenAI(api_key=settings.api_key, base_url=settings.base_url)
+        client = model_client()
         model = OpenAIChatCompletionsModel(model=settings.model, openai_client=client)
 
     set_tracing_disabled(disabled=True)
     return Agent[LumaContext](
         name="Luma",
         instructions=instructions,
-        tools=collect_tools(graph_tools, memory_tools),
+        tools=collect_tools(graph_tools, memory_tools, vision_tools),
         model=model,
     )

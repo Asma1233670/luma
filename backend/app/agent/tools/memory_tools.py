@@ -1,5 +1,5 @@
 """Luma's everyday memory: people, where things were seen, appointments, reminders."""
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from agents import RunContextWrapper
 
@@ -64,28 +64,16 @@ def add_person(ctx: RunContextWrapper[LumaContext], name: str, relationship: str
 
 
 # ---- where things were seen -----------------------------------------------------------------
-@luma_tool
-def record_sighting(ctx: RunContextWrapper[LumaContext], thing: str, place: str | None = None,
-                    context: str | None = None, at: str | None = None, thing_label: str = "Object",
-                    with_people: list[str] | None = None, confidence: float = 0.9) -> dict:
-    """Note that something was seen or left somewhere, from what the user says or what you observe.
-    Creates the thing and the place if they are new. Use for 'I left my glasses in the kitchen'.
-
-    Args:
-        thing: What was seen, e.g. 'glasses'.
-        place: Where, e.g. 'kitchen'.
-        context: Short detail, e.g. 'on the table next to a mug'.
-        at: ISO 8601 time of the sighting. Omit for now.
-        thing_label: Type of the thing. Default 'Object'; use 'Person' for a person.
-        with_people: Names of known people who were present.
-        confidence: 0 to 1. Lower it when the user is unsure.
-    """
-    db = ctx.context.db
+def record_sighting_data(db, *, thing: str, place: str | None = None, context: str | None = None,
+                         at: str | datetime | None = None, thing_label: str = "Object",
+                         with_people: list[str] | None = None, confidence: float = 0.9,
+                         evidence_image_id: str | None = None) -> dict:
+    """The single write path for sightings, used by both the tool and vision consolidation."""
     label = normalize_label(thing_label)
     t = registry.get_type(db, label, "node")
     if t is None or t["base"] != "Entity":
         raise ToolError(f"thing_label {label!r} must be a registered persistent type (see list_types).")
-    when = parse_time(at) if at else base.utcnow()
+    when = parse_time(at) if isinstance(at, str) else (at or base.utcnow())
     entity = ensure_entity(db, label, thing)
     where = ensure_entity(db, "Place", place) if place else None
     people, unknown = [], []
@@ -103,7 +91,31 @@ def record_sighting(ctx: RunContextWrapper[LumaContext], thing: str, place: str 
             link_known(db, s["id"], "Event", "IN", where["id"], "Entity")
         for p in people:
             link_known(db, s["id"], "Event", "WITH", p["id"], "Entity")
+        if evidence_image_id:
+            link_known(db, s["id"], "Event", "EVIDENCE", evidence_image_id, "Image")
     return {"sighting": s, "thing": entity, "place": where, "people_not_known": unknown}
+
+
+@luma_tool
+def record_sighting(ctx: RunContextWrapper[LumaContext], thing: str, place: str | None = None,
+                    context: str | None = None, at: str | None = None, thing_label: str = "Object",
+                    with_people: list[str] | None = None, confidence: float = 0.9) -> dict:
+    """Note that something was seen or left somewhere, from what the user says or what you observe.
+    Creates the thing and the place if they are new. Use for 'I left my glasses in the kitchen'.
+
+    Args:
+        thing: What was seen, e.g. 'glasses'.
+        place: Where, e.g. 'kitchen'.
+        context: Short detail, e.g. 'on the table next to a mug'.
+        at: ISO 8601 time of the sighting. Omit for now.
+        thing_label: Type of the thing. Default 'Object'; use 'Person' for a person.
+        with_people: Names of known people who were present.
+        confidence: 0 to 1. Lower it when the user is unsure.
+    """
+    return record_sighting_data(
+        ctx.context.db, thing=thing, place=place, context=context, at=at,
+        thing_label=thing_label, with_people=with_people, confidence=confidence,
+    )
 
 
 @luma_tool
@@ -123,7 +135,8 @@ def last_seen(ctx: RunContextWrapper[LumaContext], thing: str, limit: int = 3) -
         names = [c["name"] for c in candidates]
         hint = f"Nothing remembered called {thing!r}."
         if names:
-            hint += " Did you mean " + ", ".join(repr(n) for n in names) + "?"
+            hint += (" Close names: " + ", ".join(names)
+                     + ". Use one only if it clearly matches; otherwise ask one short natural question.")
         return {"found": False, "did_you_mean": names, "candidates": candidates, "hint": hint}
     rows = db.read(
         "MATCH (s:Sighting)-[:OF]->(e:Entity {id:$id}) OPTIONAL MATCH (s)-[:IN]->(p:Place) "

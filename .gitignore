@@ -1,5 +1,7 @@
 
-backend/data/luma.relate/
+backend/data/
+data/
+__pycache__/
 .env
 .venv/
 tests/viz_page/node_modules/

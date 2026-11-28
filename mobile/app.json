@@ -1,0 +1,24 @@
+{
+  "expo": {
+    "name": "Luma",
+    "slug": "luma",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "plugins": [
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Luma uses the camera to tell you what is in front of you."
+        }
+      ]
+    ],
+    "ios": {
+      "supportsTablet": true
+    },
+    "android": {
+      "permissions": ["CAMERA"],
+      "usesCleartextTraffic": true
+    }
+  }
+}

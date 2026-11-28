@@ -17,6 +17,53 @@ def test_bootstrap_is_idempotent(db):
     assert len(list_types(db)) == len(BUILTIN_TYPES)
 
 
+def test_bootstrap_uses_per_label_dimensions(tmp_path):
+    d = LumaDB(str(tmp_path / "per-label.relate"))
+    try:
+        dims = {"Image": 512, "Detection": 512, "TextBlock": 384, "Entity": 384}
+        bootstrap(d, dims)
+        bootstrap(d, dims)  # stored marker makes the second run a no-op
+        rows = d.read("MATCH (m:Meta {id:'vector_dimensions'}) RETURN m.dims AS dims")
+        assert rows[0]["dims"] == ["Detection:512", "Entity:384", "Image:512", "TextBlock:384"]
+    finally:
+        d.close()
+
+
+def test_bootstrap_int_keeps_uniform_legacy_mode(tmp_path):
+    d = LumaDB(str(tmp_path / "uniform.relate"))
+    try:
+        bootstrap(d, 4)
+        rows = d.read("MATCH (m:Meta {id:'vector_dimensions'}) RETURN m.dims AS dims")
+        assert rows[0]["dims"] == ["Detection:4", "Entity:4", "Image:4", "TextBlock:4"]
+    finally:
+        d.close()
+
+
+def test_bootstrap_rebuilds_indexes_when_dimensions_change(tmp_path):
+    d = LumaDB(str(tmp_path / "migrated.relate"))
+    try:
+        bootstrap(d, 512)
+        bootstrap(d, {"Entity": 4, "TextBlock": 4})
+        d.write("CREATE (:Entity:Object {id:'o1', embedding:[1.0,0.0,0.0,0.0]})")
+        rows = d.read(
+            "CALL db.index.vector.queryNodes('entity_embedding', 1, $q) YIELD node RETURN node.id AS id",
+            {"q": [0.9, 0.1, 0.0, 0.0]},
+        )
+        assert rows == [{"id": "o1"}]
+    finally:
+        d.close()
+
+
+@pytest.mark.parametrize("bad", [0, -1, True, "4", {"Entity": 0}])
+def test_bootstrap_rejects_invalid_dimensions(tmp_path, bad):
+    d = LumaDB(str(tmp_path / "bad.relate"))
+    try:
+        with pytest.raises(ValueError):
+            bootstrap(d, bad)
+    finally:
+        d.close()
+
+
 def test_ids_are_unique(db):
     db.write("CREATE (:Entity:Object {id:'o1', name:'glasses'})")
     with pytest.raises(relate.IntegrityError):

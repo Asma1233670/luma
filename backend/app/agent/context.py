@@ -1,9 +1,43 @@
 """Per-run context handed to every tool via the Agents SDK (`ctx.context`)."""
-from dataclasses import dataclass
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from typing import TYPE_CHECKING
 
 from backend.app.db.client import LumaDB
+from backend.app.vision.understanding import FrameUnderstanding
+
+if TYPE_CHECKING:  # avoids a cycle: memory_service -> consolidate -> memory_tools
+    from backend.app.vision.memory_service import FrameMemoryService
+
+
+@dataclass
+class CurrentFrame:
+    """A single camera frame made available to the agent's vision tools.
+
+    It lives in memory until a tool actually observes it; only then is it saved.
+    """
+
+    image: bytes
+    id: str
+    question: str | None = None
+    detections: list[dict] = field(default_factory=list)
+    relations: list[dict] = field(default_factory=list)
+    width: int | None = None
+    height: int | None = None
+    suffix: str = ".jpg"
+    source: str = "camera"
+    captured_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
 
 
 @dataclass
 class LumaContext:
     db: LumaDB
+    frame: CurrentFrame | None = None
+    understanding: FrameUnderstanding | None = None
+    service: FrameMemoryService | None = None
+    # Detection ids the agent actually used, so the UI can draw confirmed boxes only.
+    evidence_ids: list[str] = field(default_factory=list)
+    # Tool names used in this turn, so the client can see observe/memory/both.
+    actions: list[str] = field(default_factory=list)

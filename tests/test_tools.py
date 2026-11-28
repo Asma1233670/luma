@@ -154,7 +154,7 @@ def test_find_entities_suggests_near_miss_without_resolving(db):
     out = ok(db, "find_entities", query="sara")
     assert out["matches"] == []                       # a hint, not a silent match
     assert "Sarah" in out["did_you_mean"]
-    assert "Did you mean" in out["hint"]
+    assert "Close names" in out["hint"]
     assert out["candidates"][0]["score"] >= 0.8
     assert db.read("MATCH (p:Person) RETURN count(p) AS c")[0]["c"] == 2   # 'Me' + Sarah, nothing written
 
@@ -164,7 +164,7 @@ def test_last_seen_suggests_near_miss_without_creating(db):
     out = ok(db, "last_seen", thing="glases")
     assert out["found"] is False
     assert out["did_you_mean"] == ["glasses"]
-    assert "Did you mean" in out["hint"]
+    assert "Close names" in out["hint"]
     assert db.read("MATCH (o:Object) RETURN count(o) AS c")[0]["c"] == 1
 
 
