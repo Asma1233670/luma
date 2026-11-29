@@ -23,6 +23,7 @@ Utterance/TextBlock -MENTIONS-> Entity ; Memory -ABOUT-> Entity
 Appointment -WITH-> Person, -AT-> Place ; Reminder -ABOUT-> Appointment|Medication|...
 Person -KNOWS {relationship}-> Person ; Object -OWNED_BY-> Person
 Document -HAS_TEXT-> TextBlock ; Document -DESCRIBES-> Medication
+Image -HAS_TEXT-> TextBlock                         (OCR evidence, only on remembered frames)
 ```
 
 ## Conventions

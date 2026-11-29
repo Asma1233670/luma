@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 
 from backend.app.db.client import LumaDB
+from backend.app.vision.ocr.reader import TextReader
 from backend.app.vision.understanding import FrameUnderstanding
 
 if TYPE_CHECKING:  # avoids a cycle: memory_service -> consolidate -> memory_tools
@@ -36,6 +37,7 @@ class LumaContext:
     db: LumaDB
     frame: CurrentFrame | None = None
     understanding: FrameUnderstanding | None = None
+    text_reader: TextReader | None = None
     service: FrameMemoryService | None = None
     # Cached from the last observe() in this turn, so remembering needs no second model call.
     last_observation: ObservedFrame | None = None

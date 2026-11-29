@@ -18,8 +18,10 @@ class FakeDetector:
 class FakeUnderstanding:
     def __init__(self, analysis=None):
         self.analysis = analysis or SceneAnalysis(description="A friendly scene.")
+        self.calls = []
 
-    async def understand(self, frame, image, detections=None):
+    async def understand(self, frame, image, detections=None, text_observations=None):
+        self.calls.append((frame, image, detections, text_observations))
         return self.analysis
 
 

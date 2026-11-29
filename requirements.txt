@@ -28,7 +28,14 @@ openai==3.51.0
 openai-agents==0.24.0
 opentelemetry-api==1.45.2
 packaging==26.3
+opencv-python==5.1.0.95
 Pillow==13.0.0
+pyclipper==1.4.0
+PyYAML==6.0.4
+rapidocr-onnxruntime==1.4.4
+shapely==2.2.0
+six==1.17.0
+tqdm==4.70.1
 pluggy==1.7.0
 protobuf==7.36.2
 pycparser==3.12

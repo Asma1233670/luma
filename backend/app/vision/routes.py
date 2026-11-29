@@ -8,10 +8,11 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from starlette.status import HTTP_413_CONTENT_TOO_LARGE, HTTP_415_UNSUPPORTED_MEDIA_TYPE
 
 from backend.app.db.client import LumaDB
-from backend.app.vision.deps import get_db, get_frame_store, get_perception
+from backend.app.vision.deps import get_db, get_frame_store, get_perception, get_text_reader
 from backend.app.vision.detection.images import ALLOWED_TYPES, MAGIC, normalize_image
 from backend.app.vision.memory_service import FrameMemoryService, ObservedFrame
 from backend.app.vision.models import FRAME_LIMIT, Frame, LookResponse
+from backend.app.vision.ocr.reader import TextReader
 from backend.app.vision.perception import Perception
 from backend.app.vision.store import FrameStore
 
@@ -47,9 +48,11 @@ async def look(
     image: UploadFile = File(...),
     question: str | None = Form(default=None),
     remember: bool = Form(default=False),
+    read_text: bool = Form(default=False),
     perception: Perception = Depends(get_perception),
     frames: FrameStore = Depends(get_frame_store),
     db: LumaDB = Depends(get_db),
+    text_reader: TextReader = Depends(get_text_reader),
 ) -> LookResponse:
     """Answer about one frame. Set remember=true only for an explicit memory write."""
     data, suffix = await validate_image(image)
@@ -62,7 +65,8 @@ async def look(
         question=question.strip() if question and question.strip() else None,
         source="camera",
     )
-    result = await perception.perceive(frame, data)
+    text_observations = await asyncio.to_thread(text_reader.read, data) if read_text else []
+    result = await perception.perceive(frame, data, text_observations=text_observations)
     frame_uri = result.frame.uri
     if remember:
         service = FrameMemoryService(db=db, frames=frames)
@@ -73,6 +77,7 @@ async def look(
             detections=result.detections,
             relations=result.relations,
             analysis=result.analysis,
+            text_observations=text_observations,
         )
         frame_uri, memory = await asyncio.to_thread(service.remember, observed)
         if memory.questions:

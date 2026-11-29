@@ -20,7 +20,7 @@ from PIL import Image
 
 from backend.app.config import settings
 from backend.app.llm import model_client
-from backend.app.vision.models import DetectedObject, Frame, SceneAnalysis
+from backend.app.vision.models import DetectedObject, Frame, SceneAnalysis, TextObservation
 
 log = logging.getLogger(__name__)
 
@@ -28,7 +28,8 @@ log = logging.getLogger(__name__)
 @runtime_checkable
 class FrameUnderstanding(Protocol):
     async def understand(self, frame: Frame, image: bytes,
-                         detections: list[DetectedObject] | None = None) -> SceneAnalysis:
+                         detections: list[DetectedObject] | None = None,
+                         text_observations: list[TextObservation] | None = None) -> SceneAnalysis:
         """Interpret one frame and return a validated scene reading."""
 
 
@@ -44,14 +45,19 @@ class StubUnderstanding:
         self._analysis = analysis
 
     async def understand(self, frame: Frame, image: bytes,
-                         detections: list[DetectedObject] | None = None) -> SceneAnalysis:
+                         detections: list[DetectedObject] | None = None,
+                         text_observations: list[TextObservation] | None = None) -> SceneAnalysis:
         if self._analysis is not None:
-            return self._analysis.model_copy(update={"evidence_ids": [frame.id]})
-        return SceneAnalysis(
-            description="I received the picture, but image understanding is not connected yet.",
-            uncertainty="Model is not configured in this build.",
-            evidence_ids=[frame.id],
-        )
+            analysis = self._analysis.model_copy(update={"evidence_ids": [frame.id]})
+        else:
+            analysis = SceneAnalysis(
+                description="I received the picture, but image understanding is not connected yet.",
+                uncertainty="Model is not configured in this build.",
+                evidence_ids=[frame.id],
+            )
+        if text_observations:
+            analysis.visible_text = [obs.text for obs in text_observations if obs.text]
+        return analysis
 
 
 # A 64x64 PNG. Some proxies reject 1x1 images as invalid vision input, so the
@@ -96,9 +102,11 @@ def _image_part(image: bytes) -> dict:
     }
 
 
-def _prompt(frame: Frame, detections: list[DetectedObject]) -> str:
+def _prompt(frame: Frame, detections: list[DetectedObject],
+             text_observations: list[TextObservation]) -> str:
     hints = ", ".join(f"{d.label} ({d.confidence:.2f}){f' {d.relation}' if d.relation else ''}"
                       for d in detections[:12]) or "none"
+    ocr = ", ".join(f"{obs.text!r} ({obs.confidence:.2f})" for obs in text_observations[:20]) or "none"
     question = frame.question or "Describe the scene briefly."
     return (
         "You are Luma's eyes, helping a blind or low-vision person. Look at the image and answer "
@@ -106,11 +114,15 @@ def _prompt(frame: Frame, detections: list[DetectedObject]) -> str:
         f"Question: {question}\n"
         f"A local detector found these objects (use them as hints, never invent objects that are "
         f"not visible): {hints}\n"
+        f"Local OCR found this text (grounded evidence; never invent words not present here): {ocr}\n"
         "Report only what you can see. Never mention confidence numbers: state clear things "
         "plainly, hedge with 'I think' when only fairly sure, and say you are not sure (or ask one "
         "short question) when unsure. Put that uncertainty in 'uncertainty'. "
         "In 'objects', list every clearly visible object, not just the subject of the sentence; "
         "use the detector's label when it matches what you see. The 'description' itself stays short. "
+        "If OCR text is present, include the readable words in visible_text and use them in the answer "
+        "when relevant. If the user asked to read text and OCR is empty or unclear, say you cannot "
+        "read it clearly and do not guess. "
         "Return ONLY a JSON object with these keys: description (string), objects (array of "
         "{label, where, relation, confidence}), visible_text (array of strings), "
         "memories (array of {kind, text, thing, place, context, confidence}, where thing is the "
@@ -231,12 +243,14 @@ class ModelUnderstanding:
         return self._supported
 
     async def understand(self, frame: Frame, image: bytes,
-                         detections: list[DetectedObject] | None = None) -> SceneAnalysis:
+                         detections: list[DetectedObject] | None = None,
+                         text_observations: list[TextObservation] | None = None) -> SceneAnalysis:
         if not await self._capable():
             raise UnderstandingUnavailable(f"{self.model or 'No model'} cannot accept images")
         detections = detections or []
+        text_observations = text_observations or []
         messages = [{"role": "user", "content": [
-            {"type": "text", "text": _prompt(frame, detections)},
+            {"type": "text", "text": _prompt(frame, detections, text_observations)},
             _image_part(image),
         ]}]
         client = self._get_client()
@@ -251,4 +265,9 @@ class ModelUnderstanding:
         analysis = SceneAnalysis.model_validate(_normalise(_extract(response.choices[0].message.content)))
         # ids belong to real detections in the graph, and only to ones the model saw
         analysis.evidence_ids = _evidence_ids(analysis, detections)
+        if text_observations:
+            # OCR is the grounded evidence; keep model wording in description, not fabricated text.
+            grounded = [obs.text for obs in text_observations if obs.text]
+            if not analysis.visible_text:
+                analysis.visible_text = grounded
         return analysis

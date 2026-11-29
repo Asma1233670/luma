@@ -32,7 +32,8 @@ visual understanding.
   and renders it with the original force-directed vis-network look. The Cypher
   panel queries the browser's read-only WASM mirror; there is no second viewer
   or seeded demo copy.
-- **Not yet**: OCR, face recognition, audio input, weather/calendar/web tools.
+- **On-demand OCR**: local RapidOCR extracts grounded text when a turn needs to read words or save a text-based fact. Answer-only reads leave no graph writes.
+- **Not yet**: face recognition, audio input, weather/calendar/web tools.
 
 ## Run the graph viewer
 

@@ -7,7 +7,7 @@ from typing import Protocol
 from uuid import uuid4
 
 from backend.app.db.client import LumaDB
-from backend.app.vision.models import DetectedObject, Frame, SpatialRelation
+from backend.app.vision.models import DetectedObject, Frame, SpatialRelation, TextObservation
 
 _ALLOWED_EDGES = frozenset({"ON", "INSIDE", "NEAR", "LEFT_OF"})
 
@@ -36,8 +36,9 @@ def persist(
     frame_uri: str,
     detections: list[DetectedObject],
     relations: list[SpatialRelation],
+    text_observations: list[TextObservation] | None = None,
 ) -> dict:
-    """Write Image -> Detection nodes and geometry edges in one transaction."""
+    """Write Image -> Detection/TextBlock nodes and geometry edges in one transaction."""
     now = datetime.now(timezone.utc)
     with db.transaction():
         db.write(
@@ -56,6 +57,16 @@ def persist(
                 {"image_id": frame.id, "id": d.id, "label": d.label, "bbox": d.box.as_list(),
                  "confidence": d.confidence, "relation": d.relation, "now": now},
             )
+        for obs in text_observations or []:
+            db.write(
+                "MATCH (i:Image {id:$image_id}) "
+                "CREATE (t:TextBlock {id:$id, text:$text, confidence:$confidence, bbox:$bbox, "
+                "origin:'ocr', frame_id:$image_id, captured_at:$captured, created_at:$now}) "
+                "CREATE (i)-[:HAS_TEXT]->(t)",
+                {"image_id": frame.id, "id": obs.id, "text": obs.text,
+                 "confidence": obs.confidence, "bbox": obs.box.as_list(),
+                 "captured": frame.captured_at, "now": now},
+            )
         for relation in relations:
             if relation.kind not in _ALLOWED_EDGES:
                 raise ValueError(f"Unsupported spatial relation: {relation.kind}")
@@ -68,4 +79,5 @@ def persist(
                 f"CREATE (a)-[:{relation.kind}]->(b)",
                 {"a": subject, "b": anchor},
             )
-    return {"image_id": frame.id, "detection_ids": [d.id for d in detections]}
+    return {"image_id": frame.id, "detection_ids": [d.id for d in detections],
+            "text_ids": [t.id for t in (text_observations or [])]}

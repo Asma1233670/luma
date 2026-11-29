@@ -15,10 +15,11 @@ from agents import RunContextWrapper
 
 from backend.app.agent.context import CurrentFrame, LumaContext
 from backend.app.agent.tools.base import luma_tool
+from backend.app.vision.deps import get_text_reader as default_text_reader
 from backend.app.vision.deps import get_understanding as default_understanding
 from backend.app.vision.memory_service import ObservedFrame
 from backend.app.vision.models import (DetectedObject, Frame, MemoryCandidate, SceneAnalysis,
-                                       SceneObject, SpatialRelation)
+                                       SceneObject, SpatialRelation, TextObservation)
 from backend.app.vision.perception import describe
 from backend.app.vision.understanding import FrameUnderstanding
 
@@ -71,7 +72,8 @@ def _frame_model(frame: CurrentFrame, question: str) -> Frame:
     )
 
 
-def _observed(frame: CurrentFrame, detections: list[DetectedObject], analysis: SceneAnalysis) -> ObservedFrame:
+def _observed(frame: CurrentFrame, detections: list[DetectedObject], analysis: SceneAnalysis,
+               text_observations: list[TextObservation] | None = None) -> ObservedFrame:
     return ObservedFrame(
         frame=_frame_model(frame, frame.question or _DEFAULT_QUESTION),
         image=frame.image,
@@ -80,14 +82,16 @@ def _observed(frame: CurrentFrame, detections: list[DetectedObject], analysis: S
         relations=[r if isinstance(r, SpatialRelation) else SpatialRelation(**r)
                    for r in frame.relations],
         analysis=analysis,
+        text_observations=text_observations or [],
     )
 
 
 def _finish(ctx: RunContextWrapper[LumaContext], frame: CurrentFrame,
             detections: list[DetectedObject], analysis: SceneAnalysis,
-            *, remember: bool = False, candidates: list[MemoryCandidate] | None = None) -> dict:
+            *, remember: bool = False, candidates: list[MemoryCandidate] | None = None,
+            text_observations: list[TextObservation] | None = None) -> dict:
     """Answer from the frame; write only when the agent asked to remember."""
-    observed = _observed(frame, detections, analysis)
+    observed = _observed(frame, detections, analysis, text_observations)
     ctx.context.last_observation = observed  # reuse on a later remember in this turn
 
     remembered = 0
@@ -102,6 +106,7 @@ def _finish(ctx: RunContextWrapper[LumaContext], frame: CurrentFrame,
     _remember_evidence(ctx, analysis.evidence_ids)
     return {
         "description": analysis.description,
+        "visible_text": analysis.visible_text,
         "objects": [o.model_dump() for o in analysis.objects],
         "uncertainty": analysis.uncertainty,
         "evidence_ids": analysis.evidence_ids,
@@ -119,45 +124,66 @@ def _question(question: str | None, focus: str | None) -> str:
     return _DEFAULT_QUESTION
 
 
+def _read_text(ctx: RunContextWrapper[LumaContext], frame: CurrentFrame,
+                *, read_text: bool) -> list[TextObservation]:
+    if not read_text:
+        return []
+    reader = ctx.context.text_reader or default_text_reader()
+    try:
+        observations = reader.read(frame.image)
+        return [o if isinstance(o, TextObservation) else TextObservation(**o) for o in observations]
+    except Exception:
+        return []
+
+
 def _understanding(ctx: RunContextWrapper[LumaContext], frame: CurrentFrame,
-                   detections: list[DetectedObject], prompt: str) -> SceneAnalysis:
+                   detections: list[DetectedObject], prompt: str,
+                   text_observations: list[TextObservation] | None = None) -> SceneAnalysis:
     understanding: FrameUnderstanding = ctx.context.understanding or default_understanding()
     request = _frame_model(frame, prompt)
+    text_observations = text_observations or []
     try:
-        return _run(understanding.understand(request, frame.image, detections))
+        return _run(understanding.understand(request, frame.image, detections, text_observations))
     except Exception:
         analysis = describe(detections)
+        if text_observations and not analysis.visible_text:
+            analysis.visible_text = [obs.text for obs in text_observations if obs.text]
         analysis.uncertainty = "I could only use basic object detection just now."
         return analysis
 
 
 def _observe(ctx: RunContextWrapper[LumaContext], question: str | None = None,
              focus: str | None = None, *, remember: bool = False,
-             candidates: list[MemoryCandidate] | None = None) -> dict:
+             candidates: list[MemoryCandidate] | None = None,
+             read_text: bool = False) -> dict:
     frame, detections = _detections(ctx)
     if frame is None:
         return {"error": "There is no camera frame available right now."}
 
     prompt = _question(question, focus)
     frame.question = prompt
-    analysis = _understanding(ctx, frame, detections, prompt)
-    return _finish(ctx, frame, detections, analysis, remember=remember, candidates=candidates)
+    text_observations = _read_text(ctx, frame, read_text=read_text)
+    analysis = _understanding(ctx, frame, detections, prompt, text_observations)
+    return _finish(ctx, frame, detections, analysis, remember=remember,
+                   candidates=candidates, text_observations=text_observations)
 
 
 @luma_tool
 def observe(ctx: RunContextWrapper[LumaContext], question: str | None = None,
-            focus: str | None = None) -> dict:
+            focus: str | None = None, read_text: bool = False) -> dict:
     """Look at the current frame and answer the user's question. This NEVER saves anything.
 
     Use this for 'what is this?', 'describe this', 'read this', 'what do you see?'
-    and every other question that only needs an answer. When the user also wants
-    to keep a fact, call remember_observation after this.
+    and every other question that only needs an answer. Set read_text=True when the
+    user is asking about visible words, labels, signs, screens, documents or medicine.
+    When the user also wants to keep a fact, call remember_observation after this.
 
     Args:
         question: The user's exact question, e.g. 'what is on the table?'.
         focus: The named thing to look for, e.g. 'the mug', when there is one.
+        read_text: Whether to run local OCR and ground the answer in readable text.
     """
-    return _observe(ctx, question, focus)
+    return _observe(ctx, question, focus, read_text=read_text)
 
 
 @luma_tool
@@ -170,6 +196,7 @@ def remember_observation(
     confidence: float = 0.9,
     question: str | None = None,
     focus: str | None = None,
+    read_text: bool = False,
 ) -> dict:
     """Save a durable fact from the current frame, with the frame as evidence.
 
@@ -186,20 +213,27 @@ def remember_observation(
         confidence: 0 to 1. Below 0.75 nothing is stored and one short question is returned.
         question: Only needed if observe() has not already run in this turn.
         focus: Only needed if observe() has not already run in this turn.
+        read_text: Whether to run local OCR so readable text can ground the memory.
     """
     frame, detections = _detections(ctx)
     if frame is None:
         return {"error": "There is no camera frame available right now."}
 
     cached = ctx.context.last_observation
+    text_observations = list(cached.text_observations) if cached and cached.frame.id == frame.id else None
     if cached and cached.frame.id == frame.id:
         analysis = cached.analysis
         if question:
             frame.question = _question(question, focus)
+        if read_text and not text_observations:
+            text_observations = _read_text(ctx, frame, read_text=True)
+            analysis = _understanding(ctx, frame, detections, frame.question or _DEFAULT_QUESTION,
+                                      text_observations)
     else:
         prompt = _question(question or f"Where is {thing}?", focus or thing)
         frame.question = prompt
-        analysis = _understanding(ctx, frame, detections, prompt)
+        text_observations = _read_text(ctx, frame, read_text=read_text)
+        analysis = _understanding(ctx, frame, detections, prompt, text_observations)
 
     candidate = MemoryCandidate(
         kind=kind,
@@ -209,7 +243,8 @@ def remember_observation(
         context=context,
         confidence=confidence,
     )
-    return _finish(ctx, frame, detections, analysis, remember=True, candidates=[candidate])
+    return _finish(ctx, frame, detections, analysis, remember=True, candidates=[candidate],
+                   text_observations=text_observations)
 
 
 @luma_tool

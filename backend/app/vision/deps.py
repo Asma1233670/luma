@@ -8,6 +8,8 @@ from backend.app.db.bootstrap import bootstrap
 from backend.app.db.client import LumaDB
 from backend.app.vision.understanding import FrameUnderstanding, ModelUnderstanding
 from backend.app.vision.detection.detector import Detector, OnnxDetector
+from backend.app.vision.ocr.rapid import RapidTextReader
+from backend.app.vision.ocr.reader import TextReader
 from backend.app.vision.perception import DeterministicPerception, Perception
 from backend.app.vision.store import DiskFrameStore, FrameStore
 
@@ -31,6 +33,11 @@ def get_frame_store() -> FrameStore:
 @lru_cache(maxsize=1)
 def get_understanding() -> FrameUnderstanding:
     return ModelUnderstanding()
+
+
+@lru_cache(maxsize=1)
+def get_text_reader() -> TextReader:
+    return RapidTextReader()
 
 
 def get_perception() -> Perception:

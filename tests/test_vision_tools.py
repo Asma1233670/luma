@@ -19,8 +19,8 @@ class FakeUnderstanding:
         self.error = error
         self.calls = []
 
-    async def understand(self, frame, image, detections=None):
-        self.calls.append((frame, detections))
+    async def understand(self, frame, image, detections=None, text_observations=None):
+        self.calls.append((frame, detections, text_observations))
         if self.error:
             raise self.error
         return self.analysis
@@ -105,9 +105,10 @@ def test_look_asks_the_understanding_and_keeps_real_evidence_ids():
 
     result = run("look", ctx(understanding, [cup]), question="what is on the table?")
 
-    frame, detections = understanding.calls[0]
+    frame, detections, text_observations = understanding.calls[0]
     assert frame.question == "what is on the table?"
     assert [d.id for d in detections] == [cup.id]
+    assert text_observations == []
     assert result["description"] == "A cup on the table."
     assert result["evidence_ids"] == []  # understanding returned no ids; never invent any
 
@@ -132,12 +133,14 @@ def test_find_object_falls_back_to_the_understanding_for_unknown_labels():
 
     assert result["found"] is None and "check before relying on it" in result["hint"]
     assert "vase" in understanding.calls[0][0].question
+    assert understanding.calls[0][2] == []
 
 
 def test_describe_view_passes_the_requested_focus():
     understanding = FakeUnderstanding()
     run("describe_view", ctx(understanding), style="painting")
     assert "painting" in understanding.calls[0][0].question
+    assert understanding.calls[0][2] == []
 
 
 def test_no_frame_reports_a_plain_error():

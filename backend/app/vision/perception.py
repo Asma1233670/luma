@@ -15,13 +15,15 @@ from PIL import Image
 from backend.app.vision.understanding import FrameUnderstanding
 from backend.app.vision.detection.detector import Detector
 from backend.app.vision.detection.geometry import relate
-from backend.app.vision.models import (Frame, PerceptionResult, SceneAnalysis, SceneObject)
+from backend.app.vision.models import (Frame, PerceptionResult, SceneAnalysis, SceneObject,
+                                        TextObservation)
 
 log = logging.getLogger(__name__)
 
 
 class Perception(Protocol):
-    async def perceive(self, frame: Frame, image: bytes) -> PerceptionResult: ...
+    async def perceive(self, frame: Frame, image: bytes,
+                       text_observations: list[TextObservation] | None = None) -> PerceptionResult: ...
 
 
 _IRREGULAR = {"person": "people", "child": "children", "mouse": "mice"}
@@ -69,7 +71,8 @@ class DeterministicPerception:
         self.detector = detector
         self.understanding = understanding
 
-    async def perceive(self, frame: Frame, image: bytes) -> PerceptionResult:
+    async def perceive(self, frame: Frame, image: bytes,
+                       text_observations: list[TextObservation] | None = None) -> PerceptionResult:
         detections = await asyncio.to_thread(self.detector.detect, image)
         relations = relate(detections)
         for relation in relations:
@@ -80,11 +83,12 @@ class DeterministicPerception:
         with Image.open(io.BytesIO(image)) as picture:
             frame.width, frame.height = picture.size
 
+        text_observations = text_observations or []
         if self.understanding is None:
             analysis = describe(detections)
         else:
             try:
-                analysis = await self.understanding.understand(frame, image, detections)
+                analysis = await self.understanding.understand(frame, image, detections, text_observations)
                 if not analysis.objects:
                     analysis.objects = [
                         SceneObject(
@@ -101,4 +105,6 @@ class DeterministicPerception:
                 log.warning("Cloud vision failed, using local description: %s", exc)
                 analysis = describe(detections)
                 analysis.uncertainty = "I could only use basic object detection just now."
+        if text_observations and not analysis.visible_text:
+            analysis.visible_text = [obs.text for obs in text_observations if obs.text]
         return PerceptionResult(frame=frame, detections=detections, relations=relations, analysis=analysis)

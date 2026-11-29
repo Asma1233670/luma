@@ -48,8 +48,8 @@ class FakeUnderstanding:
     def __init__(self):
         self.calls = []
 
-    async def understand(self, frame, image, detections=None):
-        self.calls.append((frame, image, detections))
+    async def understand(self, frame, image, detections=None, text_observations=None):
+        self.calls.append((frame, image, detections, text_observations))
         return SceneAnalysis(description="I can see a cup.",
                              evidence_ids=[d.id for d in (detections or [])])
 
@@ -102,6 +102,7 @@ def test_turn_uses_the_newest_streamed_frame_and_persists_it(db):
     assert body["actions"] == ["observe"]
     assert body["evidence_ids"] == [body["detections"][0]["id"]]
     assert understanding.calls[0][1] == newest  # not the older frame
+    assert understanding.calls[0][3] == []
     assert frames.saved == []  # observing the newest frame still writes nothing
     assert db.read("MATCH (i:Image) RETURN count(i) AS n")[0]["n"] == 0
 

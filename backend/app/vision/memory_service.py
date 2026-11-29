@@ -11,7 +11,8 @@ from dataclasses import dataclass
 
 from backend.app.db.client import LumaDB
 from backend.app.vision.consolidate import Consolidation, select_memories, write_memories
-from backend.app.vision.models import DetectedObject, Frame, MemoryCandidate, SceneAnalysis, SpatialRelation
+from backend.app.vision.models import (DetectedObject, Frame, MemoryCandidate, SceneAnalysis,
+                                        SpatialRelation, TextObservation)
 from backend.app.vision.store import FrameStore, persist
 
 
@@ -25,6 +26,7 @@ class ObservedFrame:
     detections: list[DetectedObject]
     relations: list[SpatialRelation]
     analysis: SceneAnalysis
+    text_observations: list[TextObservation] | None = None
 
 
 class FrameMemoryService:
@@ -42,7 +44,8 @@ class FrameMemoryService:
 
         uri = self.frames.save(observed.image, observed.suffix)
         observed.frame.uri = uri
-        persist(self.db, observed.frame, uri, observed.detections, observed.relations)
+        persist(self.db, observed.frame, uri, observed.detections, observed.relations,
+                observed.text_observations)
         # EVIDENCE points at the Image *node id*, not the relative file path.
         result.stored = write_memories(self.db, items, observed.frame,
                                        evidence_image_id=observed.frame.id)

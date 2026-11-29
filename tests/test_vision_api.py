@@ -22,19 +22,22 @@ class FakePerception:
         self.memories = memories if memories is not None else []
         self.calls = []
 
-    async def perceive(self, frame, image):
-        self.calls.append((frame, image))
+    async def perceive(self, frame, image, text_observations=None):
+        self.calls.append((frame, image, text_observations))
         frame.width, frame.height = 640, 480
         for relation in self.relations:
             if relation.subject < len(self.detections):
                 self.detections[relation.subject].relation = relation.phrase
+        analysis = SceneAnalysis(description="A cup on the dining table.",
+                                 memories=self.memories,
+                                 evidence_ids=[d.id for d in self.detections])
+        if text_observations:
+            analysis.visible_text = [o.text for o in text_observations]
         return PerceptionResult(
             frame=frame,
             detections=self.detections,
             relations=self.relations,
-            analysis=SceneAnalysis(description="A cup on the dining table.",
-                                   memories=self.memories,
-                                   evidence_ids=[d.id for d in self.detections]),
+            analysis=analysis,
         )
 
 
@@ -141,7 +144,8 @@ def test_look_stores_confident_memory_and_asks_about_a_guess(client, db, sample_
 def test_fake_camera_bytes_reach_perception_unchanged(client, sample_png):
     test_client, perception, _ = client
     assert post_png(test_client, sample_png).status_code == 200
-    _, image = perception.calls[0]
+    _, image, text_observations = perception.calls[0]
+    assert text_observations == []
     assert image == sample_png
 
 

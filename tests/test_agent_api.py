@@ -49,8 +49,8 @@ class FakeUnderstanding:
     def __init__(self, memories=None):
         self.calls, self.memories = [], memories or []
 
-    async def understand(self, frame, image, detections=None):
-        self.calls.append((frame, image, detections))
+    async def understand(self, frame, image, detections=None, text_observations=None):
+        self.calls.append((frame, image, detections, text_observations))
         return SceneAnalysis(description="I can see a cup.", memories=self.memories,
                              evidence_ids=[d.id for d in (detections or [])])
 
@@ -102,9 +102,10 @@ def test_turn_with_frame_lets_the_agent_observe(db, sample_png, endpoint):
     assert [d["label"] for d in body["detections"]] == ["cup"]
     assert body["evidence_ids"] == [body["detections"][0]["id"]]
     assert body["actions"] == ["observe"]
-    frame, image, detections = understanding.calls[0]
+    frame, image, detections, text_observations = understanding.calls[0]
     assert frame.question == "what do you see?" and image == sample_png
     assert [d.label for d in detections] == ["cup"]
+    assert text_observations == []
     assert json.loads(tool_outputs(model.calls[1])[-1])["description"] == "I can see a cup."
     assert frames.saved == []  # observing answers only; even a confident guess is not saved
     assert db.read("MATCH (i:Image) RETURN count(i) AS n")[0]["n"] == 0

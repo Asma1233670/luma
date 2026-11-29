@@ -98,12 +98,22 @@ class MemoryCandidate(BaseModel):
     context: str | None = None # short supporting detail
 
 
+class TextObservation(BaseModel):
+    """One piece of text found by OCR, grounded to a frame box."""
+
+    id: str = Field(default_factory=lambda: f"txt_{uuid4().hex[:12]}")
+    text: str
+    confidence: float = Field(ge=0, le=1)
+    box: Box
+    order: int = 0
+
+
 class SceneAnalysis(BaseModel):
     """Structured, validated result returned by the multimodal model."""
 
     description: str
     objects: list[SceneObject] = Field(default_factory=list)
-    visible_text: list[str] = Field(default_factory=list)  # dedicated OCR comes later
+    visible_text: list[str] = Field(default_factory=list)  # OCR-backed evidence
     memories: list[MemoryCandidate] = Field(default_factory=list)
     uncertainty: str | None = None
     evidence_ids: list[str] = Field(default_factory=list)

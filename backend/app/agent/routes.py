@@ -15,13 +15,14 @@ from backend.app.agent.context import CurrentFrame, LumaContext
 from backend.app.agent.deps import get_agent
 from backend.app.agent.stream import FrameStreamStore, get_frame_stream
 from backend.app.db.client import LumaDB
-from backend.app.vision.deps import get_db, get_detector, get_frame_store, get_understanding
+from backend.app.vision.deps import get_db, get_detector, get_frame_store, get_text_reader, get_understanding
 from backend.app.vision.detection.detector import Detector
 from backend.app.vision.detection.geometry import relate
 from backend.app.vision.detection.images import normalize_image
 from backend.app.vision.memory_service import FrameMemoryService
 from backend.app.vision.models import DetectedObject
 from backend.app.vision.routes import validate_image
+from backend.app.vision.ocr.reader import TextReader
 from backend.app.vision.understanding import FrameUnderstanding
 from backend.app.vision.store import FrameStore
 
@@ -64,6 +65,7 @@ async def turn(
     db: LumaDB = Depends(get_db),
     understanding: FrameUnderstanding = Depends(get_understanding),
     detector: Detector = Depends(get_detector),
+    text_reader: TextReader = Depends(get_text_reader),
     frames: FrameStore = Depends(get_frame_store),
     stream: FrameStreamStore = Depends(get_frame_stream),
 ) -> TurnResponse:
@@ -117,6 +119,7 @@ async def turn(
         db=db,
         frame=frame,
         understanding=understanding,
+        text_reader=text_reader,
         service=FrameMemoryService(db=db, frames=frames),
     )
     result = await Runner.run(agent, question, context=context)
