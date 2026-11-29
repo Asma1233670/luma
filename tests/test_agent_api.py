@@ -82,9 +82,11 @@ def make_client(db, model, memories=None):
 
 @pytest.mark.parametrize("endpoint", ["/agent/turn", "/agent/chat"])
 def test_turn_with_frame_lets_the_agent_observe(db, sample_png, endpoint):
+    memories = [MemoryCandidate(kind="sighting", text="cup on the table", thing="cup",
+                                place="table", confidence=0.95)]
     model = ScriptedModel([tool_call("observe", {"question": "what do you see?"}, "c1")],
                           [message("I can see a cup.")])
-    client, understanding, frames = make_client(db, model)
+    client, understanding, frames = make_client(db, model, memories)
     try:
         response = client.post(
             endpoint,
@@ -104,8 +106,9 @@ def test_turn_with_frame_lets_the_agent_observe(db, sample_png, endpoint):
     assert frame.question == "what do you see?" and image == sample_png
     assert [d.label for d in detections] == ["cup"]
     assert json.loads(tool_outputs(model.calls[1])[-1])["description"] == "I can see a cup."
-    assert len(frames.saved) == 1  # observed frames are persisted once
-    assert db.read("MATCH (i:Image) RETURN count(i) AS n")[0]["n"] == 1
+    assert frames.saved == []  # observing answers only; even a confident guess is not saved
+    assert db.read("MATCH (i:Image) RETURN count(i) AS n")[0]["n"] == 0
+    assert db.read("MATCH (s:Sighting) RETURN count(s) AS n")[0]["n"] == 0
 
 
 def test_memory_only_turn_never_stores_the_attached_frame(db, sample_png):
@@ -136,7 +139,8 @@ def test_turn_can_observe_and_remember_in_one_visit(db, sample_png):
                                 place="table", confidence=0.91)]
     model = ScriptedModel(
         [tool_call("observe", {"question": "what is this?"}, "c1")],
-        [tool_call("record_sighting", {"thing": "keys", "place": "hall"}, "c2")],
+        [tool_call("remember_observation", {"thing": "keys", "place": "hall",
+                                            "context": "on the hall table"}, "c2")],
         [message("That is a cup. I'll remember the keys in the hall.")],
     )
     client, _, frames = make_client(db, model, memories)
@@ -151,7 +155,7 @@ def test_turn_can_observe_and_remember_in_one_visit(db, sample_png):
 
     assert response.status_code == 200, response.text
     body = response.json()
-    assert set(body["actions"]) == {"observe", "record_sighting"}
+    assert set(body["actions"]) == {"observe", "remember_observation"}
     assert len(frames.saved) == 1
     assert db.read("MATCH (s:Sighting)-[:EVIDENCE]->(:Image) RETURN count(s) AS n")[0]["n"] == 1
     assert db.read("MATCH (:Sighting)-[:OF]->(:Entity:Object {name:'keys'}) "

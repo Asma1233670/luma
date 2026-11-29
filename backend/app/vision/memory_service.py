@@ -1,16 +1,17 @@
-"""Shared write path for frames that Luma actually uses.
+"""Shared write path for frames Luma decides are worth remembering.
 
-Both ``/vision/look`` and the agent's ``observe`` tool go through this service:
-the raw still goes to disk, Image/Detection nodes go to the graph, and confident
-facts become Sightings. A frame that the agent never observes is never written.
+``observe`` answers from a frame without touching disk or the graph. Only an
+explicit remember step goes through this service: it writes the raw still and
+Image/Detection nodes *only if* at least one durable fact survives selection,
+then writes the Sighting facts with EVIDENCE back to that image.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 
 from backend.app.db.client import LumaDB
-from backend.app.vision.consolidate import Consolidation, consolidate
-from backend.app.vision.models import DetectedObject, Frame, SceneAnalysis, SpatialRelation
+from backend.app.vision.consolidate import Consolidation, select_memories, write_memories
+from backend.app.vision.models import DetectedObject, Frame, MemoryCandidate, SceneAnalysis, SpatialRelation
 from backend.app.vision.store import FrameStore, persist
 
 
@@ -31,11 +32,18 @@ class FrameMemoryService:
         self.db = db
         self.frames = frames
 
-    def remember(self, observed: ObservedFrame) -> tuple[str, Consolidation]:
-        """Persist the still and return its URI plus what consolidation decided to say."""
+    def remember(self, observed: ObservedFrame, *, candidates: list[MemoryCandidate] | None = None
+                 ) -> tuple[str, Consolidation]:
+        """Persist only if there is something durable. Return URI plus what to say."""
+        items, result = select_memories(observed.analysis, candidates=candidates)
+        if not items:
+            # Answer-only observation: no JPEG, no Image, no Detection nodes.
+            return observed.frame.uri, result
+
         uri = self.frames.save(observed.image, observed.suffix)
         observed.frame.uri = uri
         persist(self.db, observed.frame, uri, observed.detections, observed.relations)
-        memory = consolidate(self.db, observed.analysis, observed.frame,
-                             evidence_image_id=observed.frame.id)
-        return uri, memory
+        # EVIDENCE points at the Image *node id*, not the relative file path.
+        result.stored = write_memories(self.db, items, observed.frame,
+                                       evidence_image_id=observed.frame.id)
+        return uri, result

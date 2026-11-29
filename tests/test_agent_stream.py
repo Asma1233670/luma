@@ -102,8 +102,8 @@ def test_turn_uses_the_newest_streamed_frame_and_persists_it(db):
     assert body["actions"] == ["observe"]
     assert body["evidence_ids"] == [body["detections"][0]["id"]]
     assert understanding.calls[0][1] == newest  # not the older frame
-    assert len(frames.saved) == 1
-    assert db.read("MATCH (i:Image) RETURN count(i) AS n")[0]["n"] == 1
+    assert frames.saved == []  # observing the newest frame still writes nothing
+    assert db.read("MATCH (i:Image) RETURN count(i) AS n")[0]["n"] == 0
 
 
 def test_memory_only_turn_ignores_a_live_stream(db):

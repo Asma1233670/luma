@@ -219,6 +219,31 @@ def test_last_seen_returns_newest_first(db, clock):
     assert db.read("MATCH (o:Object) RETURN count(o) AS c")[0]["c"] == 1          # one Object, many sightings
 
 
+def test_recent_repeat_updates_last_seen_without_duplicating(db):
+    first = ok(db, "record_sighting", thing="keys", place="desk", context="on the desk",
+               at="2026-11-28T09:00:00+00:00")
+    again = ok(db, "record_sighting", thing="keys", place="desk", context="under the notebook",
+               at="2026-11-28T12:00:00+00:00", confidence=0.8)
+
+    assert again["merged"] is True
+    assert again["sighting"]["id"] == first["sighting"]["id"]
+    rows = db.read(
+        "MATCH (s:Sighting)-[:OF]->(:Object {name:'keys'}) "
+        "MATCH (s)-[:IN]->(:Place {name:'desk'}) "
+        "RETURN s.at AS at, s.last_seen AS last_seen, s.context AS context, s.confidence AS confidence")
+    assert len(rows) == 1
+    assert rows[0]["last_seen"] == datetime(2026, 11, 28, 12, tzinfo=UTC)
+    assert rows[0]["context"] == "under the notebook" and rows[0]["confidence"] == 0.8
+
+
+def test_older_repeat_stays_a_separate_sighting(db):
+    ok(db, "record_sighting", thing="keys", place="desk", at="2026-11-20T09:00:00+00:00")
+    again = ok(db, "record_sighting", thing="keys", place="desk", at="2026-11-28T09:00:00+00:00")
+
+    assert again["merged"] is False
+    assert db.read("MATCH (s:Sighting) RETURN count(s) AS n")[0]["n"] == 2
+
+
 def test_last_seen_unknown_and_never_seen(db):
     ok(db, "create_node", label="Object", name="wallet")
     assert "never been seen" in ok(db, "last_seen", thing="wallet")["hint"]

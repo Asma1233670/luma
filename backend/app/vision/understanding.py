@@ -116,8 +116,10 @@ def _prompt(frame: Frame, detections: list[DetectedObject]) -> str:
         "memories (array of {kind, text, thing, place, context, confidence}, where thing is the "
         "object/person/place name and place is where it was seen — use null when unknown; "
         "kind one of sighting/person/place/document/reminder/other), uncertainty (string or null), "
-        "evidence_ids (array of strings). Only include durable facts worth remembering; never "
-        "include a guess."
+        "evidence_ids (array of strings). Leave memories empty for answer-only questions such as "
+        "'what is this?', 'what do you see?' or 'read this'. Only include a durable fact when the "
+        "user explicitly asks to remember or locate one of their personal things; never include "
+        "a guess."
     )
 
 

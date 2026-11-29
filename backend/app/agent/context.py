@@ -9,7 +9,7 @@ from backend.app.db.client import LumaDB
 from backend.app.vision.understanding import FrameUnderstanding
 
 if TYPE_CHECKING:  # avoids a cycle: memory_service -> consolidate -> memory_tools
-    from backend.app.vision.memory_service import FrameMemoryService
+    from backend.app.vision.memory_service import FrameMemoryService, ObservedFrame
 
 
 @dataclass
@@ -37,6 +37,8 @@ class LumaContext:
     frame: CurrentFrame | None = None
     understanding: FrameUnderstanding | None = None
     service: FrameMemoryService | None = None
+    # Cached from the last observe() in this turn, so remembering needs no second model call.
+    last_observation: ObservedFrame | None = None
     # Detection ids the agent actually used, so the UI can draw confirmed boxes only.
     evidence_ids: list[str] = field(default_factory=list)
     # Tool names used in this turn, so the client can see observe/memory/both.

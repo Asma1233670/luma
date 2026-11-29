@@ -59,8 +59,11 @@ def client(db):
     app.dependency_overrides.clear()
 
 
-def post_png(client, data: bytes, question: str | None = None, content_type: str = "image/png"):
-    form = {"question": question} if question is not None else {}
+def post_png(client, data: bytes, question: str | None = None, *, remember: bool = False,
+             content_type: str = "image/png"):
+    form = {} if question is None else {"question": question}
+    if remember:
+        form["remember"] = "true"
     return client.post(
         "/vision/look",
         files={"image": ("frame.png", data, content_type)},
@@ -94,14 +97,19 @@ def test_look_returns_detections_and_evidence(client, sample_png):
     assert body["frame"]["width"] == 640
     assert body["detections"][0]["label"] == "cup"
     assert body["detections"][0]["relation"] == "on the dining table"
-    assert body["frame_uri"] == "frames/2026/11/28/fake.jpg"
+    assert body["frame_uri"].startswith("memory://frames/")  # answer-only: no saved frame
     assert len(perception.calls) == 1
-    assert frames.saved[0][1] == ".png"
+    assert frames.saved == []
 
 
 def test_graph_gets_image_detection_and_relation_edges(client, db, sample_png):
-    test_client, _, _ = client
-    assert post_png(test_client, sample_png).status_code == 200
+    test_client, _, frames = client
+    app.dependency_overrides[get_perception] = lambda: FakePerception(memories=[
+        MemoryCandidate(kind="sighting", text="cup on the table", thing="cup",
+                        place="table", confidence=0.9),
+    ])
+    assert post_png(test_client, sample_png, remember=True).status_code == 200
+    assert frames.saved[0][1] == ".png"
 
     images = db.read("MATCH (i:Image) RETURN i.id AS id, i.uri AS uri, i.source AS source")
     assert len(images) == 1 and images[0]["uri"] == "frames/2026/11/28/fake.jpg"
@@ -120,7 +128,7 @@ def test_look_stores_confident_memory_and_asks_about_a_guess(client, db, sample_
                         place="the kitchen", confidence=0.6),
     ])
 
-    response = post_png(test_client, sample_png)
+    response = post_png(test_client, sample_png, remember=True)
 
     assert response.status_code == 200, response.text
     assert response.json()["analysis"]["uncertainty"] == "Was that glasses in the kitchen?"

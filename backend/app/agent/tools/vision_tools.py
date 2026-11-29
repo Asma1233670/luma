@@ -1,14 +1,15 @@
 """Agent-facing tools for the current camera frame.
 
-``observe`` is the one tool the agent needs for anything in front of the user.
-The older look/find_object/describe_view names remain as thin compatibility
-wrappers. All of them stay quiet: no "opening the camera" narration. The app
-supplies one still frame; it is written to memory only when a tool observes it.
+``observe`` answers about what is in front of the user and never writes. The
+agent can then call ``remember_observation`` when the question or the facts make
+it worth keeping; only that tool persists a frame and builds graph evidence.
+Older look/find_object/describe_view names remain as answer-only aliases.
 """
 from __future__ import annotations
 
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
+from typing import Literal
 
 from agents import RunContextWrapper
 
@@ -16,8 +17,8 @@ from backend.app.agent.context import CurrentFrame, LumaContext
 from backend.app.agent.tools.base import luma_tool
 from backend.app.vision.deps import get_understanding as default_understanding
 from backend.app.vision.memory_service import ObservedFrame
-from backend.app.vision.models import (DetectedObject, Frame, SceneAnalysis, SceneObject,
-                                       SpatialRelation)
+from backend.app.vision.models import (DetectedObject, Frame, MemoryCandidate, SceneAnalysis,
+                                       SceneObject, SpatialRelation)
 from backend.app.vision.perception import describe
 from backend.app.vision.understanding import FrameUnderstanding
 
@@ -61,7 +62,7 @@ def _certainty(confidence: float) -> str:
 def _frame_model(frame: CurrentFrame, question: str) -> Frame:
     return Frame(
         id=frame.id,
-        uri=f"memory://frames/{frame.id}",  # replaced by the real URI when persisted
+        uri=f"memory://frames/{frame.id}",  # replaced by the real URI only when remembered
         question=question,
         width=frame.width,
         height=frame.height,
@@ -70,22 +71,28 @@ def _frame_model(frame: CurrentFrame, question: str) -> Frame:
     )
 
 
+def _observed(frame: CurrentFrame, detections: list[DetectedObject], analysis: SceneAnalysis) -> ObservedFrame:
+    return ObservedFrame(
+        frame=_frame_model(frame, frame.question or _DEFAULT_QUESTION),
+        image=frame.image,
+        suffix=frame.suffix,
+        detections=detections,
+        relations=[r if isinstance(r, SpatialRelation) else SpatialRelation(**r)
+                   for r in frame.relations],
+        analysis=analysis,
+    )
+
+
 def _finish(ctx: RunContextWrapper[LumaContext], frame: CurrentFrame,
-            detections: list[DetectedObject], analysis: SceneAnalysis) -> dict:
-    """Persist only after a real observation, then hand the result back to the agent."""
-    request = _frame_model(frame, frame.question or _DEFAULT_QUESTION)
+            detections: list[DetectedObject], analysis: SceneAnalysis,
+            *, remember: bool = False, candidates: list[MemoryCandidate] | None = None) -> dict:
+    """Answer from the frame; write only when the agent asked to remember."""
+    observed = _observed(frame, detections, analysis)
+    ctx.context.last_observation = observed  # reuse on a later remember in this turn
+
     remembered = 0
-    if ctx.context.service is not None:
-        observed = ObservedFrame(
-            frame=request,
-            image=frame.image,
-            suffix=frame.suffix,
-            detections=detections,
-            relations=[r if isinstance(r, SpatialRelation) else SpatialRelation(**r)
-                       for r in frame.relations],
-            analysis=analysis,
-        )
-        _, memory = ctx.context.service.remember(observed)
+    if remember and ctx.context.service is not None:
+        _, memory = ctx.context.service.remember(observed, candidates=candidates)
         remembered = len(memory.stored)
         if memory.questions:
             analysis.uncertainty = memory.questions[0]  # ask once, briefly
@@ -112,31 +119,39 @@ def _question(question: str | None, focus: str | None) -> str:
     return _DEFAULT_QUESTION
 
 
+def _understanding(ctx: RunContextWrapper[LumaContext], frame: CurrentFrame,
+                   detections: list[DetectedObject], prompt: str) -> SceneAnalysis:
+    understanding: FrameUnderstanding = ctx.context.understanding or default_understanding()
+    request = _frame_model(frame, prompt)
+    try:
+        return _run(understanding.understand(request, frame.image, detections))
+    except Exception:
+        analysis = describe(detections)
+        analysis.uncertainty = "I could only use basic object detection just now."
+        return analysis
+
+
 def _observe(ctx: RunContextWrapper[LumaContext], question: str | None = None,
-             focus: str | None = None) -> dict:
+             focus: str | None = None, *, remember: bool = False,
+             candidates: list[MemoryCandidate] | None = None) -> dict:
     frame, detections = _detections(ctx)
     if frame is None:
         return {"error": "There is no camera frame available right now."}
 
     prompt = _question(question, focus)
     frame.question = prompt
-    understanding: FrameUnderstanding = ctx.context.understanding or default_understanding()
-    request = _frame_model(frame, prompt)
-    try:
-        analysis = _run(understanding.understand(request, frame.image, detections))
-    except Exception:
-        analysis = describe(detections)
-        analysis.uncertainty = "I could only use basic object detection just now."
-    return _finish(ctx, frame, detections, analysis)
+    analysis = _understanding(ctx, frame, detections, prompt)
+    return _finish(ctx, frame, detections, analysis, remember=remember, candidates=candidates)
 
 
 @luma_tool
 def observe(ctx: RunContextWrapper[LumaContext], question: str | None = None,
             focus: str | None = None) -> dict:
-    """Look at the current frame and answer the user's question about it.
+    """Look at the current frame and answer the user's question. This NEVER saves anything.
 
-    Use this for 'what is this?', 'describe this', 'read this', 'where is my mug?',
-    or anything else about what is in front of the user.
+    Use this for 'what is this?', 'describe this', 'read this', 'what do you see?'
+    and every other question that only needs an answer. When the user also wants
+    to keep a fact, call remember_observation after this.
 
     Args:
         question: The user's exact question, e.g. 'what is on the table?'.
@@ -146,8 +161,60 @@ def observe(ctx: RunContextWrapper[LumaContext], question: str | None = None,
 
 
 @luma_tool
+def remember_observation(
+    ctx: RunContextWrapper[LumaContext],
+    thing: str,
+    place: str | None = None,
+    context: str | None = None,
+    kind: Literal["sighting", "person", "place", "document"] = "sighting",
+    confidence: float = 0.9,
+    question: str | None = None,
+    focus: str | None = None,
+) -> dict:
+    """Save a durable fact from the current frame, with the frame as evidence.
+
+    Call this only when the user asked to remember/note/save something, or when
+    the answer identifies where one of their personal things is. Do not call it
+    for 'what book is this?', 'what do you see?' or 'read this'. It reuses the
+    last observe() in this turn, so it does not look at the frame twice.
+
+    Args:
+        thing: The person, place or thing to keep, e.g. 'keys' or 'Sara'.
+        place: Where it was seen, if known.
+        context: Short supporting detail, e.g. 'on the hall table'.
+        kind: One of sighting, person, place, document.
+        confidence: 0 to 1. Below 0.75 nothing is stored and one short question is returned.
+        question: Only needed if observe() has not already run in this turn.
+        focus: Only needed if observe() has not already run in this turn.
+    """
+    frame, detections = _detections(ctx)
+    if frame is None:
+        return {"error": "There is no camera frame available right now."}
+
+    cached = ctx.context.last_observation
+    if cached and cached.frame.id == frame.id:
+        analysis = cached.analysis
+        if question:
+            frame.question = _question(question, focus)
+    else:
+        prompt = _question(question or f"Where is {thing}?", focus or thing)
+        frame.question = prompt
+        analysis = _understanding(ctx, frame, detections, prompt)
+
+    candidate = MemoryCandidate(
+        kind=kind,
+        text=context or thing,
+        thing=thing,
+        place=place,
+        context=context,
+        confidence=confidence,
+    )
+    return _finish(ctx, frame, detections, analysis, remember=True, candidates=[candidate])
+
+
+@luma_tool
 def look(ctx: RunContextWrapper[LumaContext], question: str | None = None) -> dict:
-    """Compatibility alias for observe(). Prefer observe() in new calls.
+    """Compatibility alias for observe(). Answer-only; prefer observe() in new calls.
 
     Args:
         question: What the user wants to know. Omit for a description.
@@ -157,7 +224,7 @@ def look(ctx: RunContextWrapper[LumaContext], question: str | None = None) -> di
 
 @luma_tool
 def find_object(ctx: RunContextWrapper[LumaContext], thing: str) -> dict:
-    """Compatibility alias for observing a named thing. Prefer observe().
+    """Compatibility alias for observing a named thing. Answer-only.
 
     Args:
         thing: What to look for, e.g. 'my glasses' or 'the mug'.
@@ -192,7 +259,7 @@ def find_object(ctx: RunContextWrapper[LumaContext], thing: str) -> dict:
 
 @luma_tool
 def describe_view(ctx: RunContextWrapper[LumaContext], style: str | None = None) -> dict:
-    """Compatibility alias for observe(). Prefer observe() in new calls.
+    """Compatibility alias for observe(). Answer-only.
 
     Args:
         style: Optional focus, e.g. 'landscape', 'painting', 'face', 'room'.

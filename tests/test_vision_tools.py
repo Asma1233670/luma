@@ -44,7 +44,7 @@ class FakeService:
         self.calls = []
         self.memory = memory or Consolidation(stored=[{"id": "s1", "thing": "vase"}])
 
-    def remember(self, observed):
+    def remember(self, observed, *, candidates=None):
         self.calls.append(observed)
         observed.frame.uri = "frames/test.jpg"
         return observed.frame.uri, self.memory
@@ -59,26 +59,44 @@ def run(tool, context, /, **args):
 
 
 def test_tools_are_documented_and_registered():
-    assert set(TOOLS) == {"observe", "look", "find_object", "describe_view"}
+    assert set(TOOLS) == {"observe", "remember_observation", "look", "find_object", "describe_view"}
     for tool in TOOLS.values():
         assert tool.description and "ctx" not in tool.params_json_schema["properties"]
 
 
-def test_observe_persists_the_frame_and_reports_a_hedge():
-    service = FakeService(Consolidation(stored=[{"id": "s1"}],
-                                        hedges=["I think that's a vase."]))
-    understanding = FakeUnderstanding(SceneAnalysis(description="I think I see a vase."))
+def test_observe_answers_without_persisting_anything():
+    service = FakeService(Consolidation(stored=[{"id": "s1"}]))
+    understanding = FakeUnderstanding(
+        SceneAnalysis(description="I think I see a vase.", uncertainty="I think so."))
     context = ctx(understanding, [det("cup")], service=service)
 
     result = run("observe", context, question="what is this?", focus="vase")
 
+    assert context.last_observation.frame.question == "what is this? Focus on vase."
+    assert service.calls == []  # even a confident-looking answer writes nothing
+    assert result["description"] == "I think I see a vase."
+    assert result["uncertainty"] == "I think so."
+    assert result["remembered"] == 0
+    assert context.actions == ["observe"]
+
+
+def test_remember_observation_persists_once_and_reuses_the_observation():
+    service = FakeService(Consolidation(stored=[{"id": "s1", "thing": "vase"}],
+                                        hedges=["I think that's a vase."]))
+    understanding = FakeUnderstanding(SceneAnalysis(description="A vase on the table."))
+    context = ctx(understanding, [det("cup")], service=service)
+
+    run("observe", context, question="what is this?", focus="vase")
+    result = run("remember_observation", context, thing="vase", place="table", confidence=0.8)
+
+    assert len(service.calls) == 1
     observed = service.calls[0]
     assert observed.frame.question == "what is this? Focus on vase."
-    assert observed.frame.uri == "frames/test.jpg"  # service replaces the placeholder
-    assert result["description"] == "I think I see a vase."
-    assert result["uncertainty"] == "I think that's a vase."
+    assert observed.frame.uri == "frames/test.jpg"  # the service replaces the placeholder
+    assert len(understanding.calls) == 1  # the second tool did not look at the frame twice
     assert result["remembered"] == 1
-    assert context.actions == ["observe"]
+    assert result["uncertainty"] == "I think that's a vase."
+    assert context.actions == ["observe", "remember_observation"]
 
 
 def test_look_asks_the_understanding_and_keeps_real_evidence_ids():

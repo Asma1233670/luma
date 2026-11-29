@@ -46,11 +46,12 @@ async def validate_image(image: UploadFile) -> tuple[bytes, str]:
 async def look(
     image: UploadFile = File(...),
     question: str | None = Form(default=None),
+    remember: bool = Form(default=False),
     perception: Perception = Depends(get_perception),
     frames: FrameStore = Depends(get_frame_store),
     db: LumaDB = Depends(get_db),
 ) -> LookResponse:
-    """Accept one frame from the phone, detect objects, and remember the evidence."""
+    """Answer about one frame. Set remember=true only for an explicit memory write."""
     data, suffix = await validate_image(image)
     data = normalize_image(data, suffix)
 
@@ -62,20 +63,22 @@ async def look(
         source="camera",
     )
     result = await perception.perceive(frame, data)
-    service = FrameMemoryService(db=db, frames=frames)
-    observed = ObservedFrame(
-        frame=result.frame,
-        image=data,
-        suffix=suffix,
-        detections=result.detections,
-        relations=result.relations,
-        analysis=result.analysis,
-    )
-    frame_uri, memory = await asyncio.to_thread(service.remember, observed)
-    if memory.questions:
-        result.analysis.uncertainty = memory.questions[0]  # ask once, briefly
-    elif memory.hedges and not result.analysis.uncertainty:
-        result.analysis.uncertainty = memory.hedges[0]     # light hedge, never a score
+    frame_uri = result.frame.uri
+    if remember:
+        service = FrameMemoryService(db=db, frames=frames)
+        observed = ObservedFrame(
+            frame=result.frame,
+            image=data,
+            suffix=suffix,
+            detections=result.detections,
+            relations=result.relations,
+            analysis=result.analysis,
+        )
+        frame_uri, memory = await asyncio.to_thread(service.remember, observed)
+        if memory.questions:
+            result.analysis.uncertainty = memory.questions[0]  # ask once, briefly
+        elif memory.hedges and not result.analysis.uncertainty:
+            result.analysis.uncertainty = memory.hedges[0]     # light hedge, never a score
     return LookResponse(
         frame=result.frame,
         frame_uri=frame_uri,

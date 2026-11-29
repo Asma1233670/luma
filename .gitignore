@@ -4,7 +4,6 @@ data/
 __pycache__/
 .env
 .venv/
-tests/viz_page/node_modules/
 backend/__pycache__/
 tests/__pycache__/
 .vscode/
@@ -12,5 +11,5 @@ tests/__pycache__/
 backend/app/__pycache__/
 backend/app/agent/__pycache__/
 backend/app/db/__pycache__/
-backend/app/viz/__pycache__/
 backend/app/agent/tools/__pycache__/
+viz/__pycache__
