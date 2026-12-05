@@ -6,6 +6,7 @@ from agents.models.interface import Model
 from fastapi.testclient import TestClient
 from openai.types.responses import ResponseFunctionToolCall, ResponseOutputMessage, ResponseOutputText
 
+from backend.app.agent import routes as agent_routes
 from backend.app.agent.deps import get_agent
 from backend.app.agent.luma import build_agent
 from backend.app.main import app
@@ -71,6 +72,7 @@ def tool_outputs(call):
 def make_client(db, model, memories=None):
     understanding = FakeUnderstanding(memories)
     frames = MemoryFrameStore()
+    agent_routes._HISTORIES.clear()
     app.dependency_overrides[get_db] = lambda: db
     app.dependency_overrides[get_detector] = lambda: FakeDetector()
     app.dependency_overrides[get_understanding] = lambda: understanding
@@ -197,3 +199,113 @@ def test_turn_rejects_an_empty_message(db):
         assert client.post("/agent/turn", data={"message": "  "}).status_code == 400
     finally:
         app.dependency_overrides.clear()
+
+
+def test_turn_keeps_context_within_a_session(db):
+    model = ScriptedModel(
+        [message("Nice to meet you, Asma.")],
+        [message("You told me your name is Asma.")],
+    )
+    client, _, _ = make_client(db, model)
+    try:
+        first = client.post("/agent/turn", data={
+            "message": "My name is Asma.", "session_id": "chat-1"})
+        second = client.post("/agent/turn", data={
+            "message": "What did I just tell you?", "session_id": "chat-1"})
+    finally:
+        app.dependency_overrides.clear()
+
+    assert first.status_code == 200, first.text
+    assert second.status_code == 200, second.text
+    replay = json.dumps(model.calls[1]["input"])
+    assert "My name is Asma." in replay
+    assert "Nice to meet you, Asma." in replay
+
+
+def test_turn_without_a_session_stays_one_shot(db):
+    model = ScriptedModel(
+        [message("first-answer-marker")],
+        [message("second-answer-marker")],
+    )
+    client, _, _ = make_client(db, model)
+    try:
+        first = client.post("/agent/turn", data={"message": "first-question-marker"})
+        second = client.post("/agent/turn", data={"message": "second-question-marker"})
+    finally:
+        app.dependency_overrides.clear()
+
+    assert first.status_code == 200, first.text
+    assert second.status_code == 200, second.text
+    replay = json.dumps(model.calls[1]["input"])
+    assert "first-question-marker" not in replay
+    assert "first-answer-marker" not in replay
+    assert "second-question-marker" in replay
+
+
+def test_sessions_do_not_share_context(db):
+    model = ScriptedModel([message("answer-for-a")], [message("answer-for-b")])
+    client, _, _ = make_client(db, model)
+    try:
+        first = client.post("/agent/turn", data={
+            "message": "secret-marker-from-a", "session_id": "session-a"})
+        second = client.post("/agent/turn", data={
+            "message": "message-from-b", "session_id": "session-b"})
+    finally:
+        app.dependency_overrides.clear()
+
+    assert first.status_code == 200, first.text
+    assert second.status_code == 200, second.text
+    replay = json.dumps(model.calls[1]["input"])
+    assert "secret-marker-from-a" not in replay
+    assert "answer-for-a" not in replay
+
+
+def test_history_is_trimmed_at_a_user_turn_boundary(monkeypatch):
+    monkeypatch.setattr(agent_routes, "_MAX_HISTORY_ITEMS", 5)
+    items = [
+        {"role": "user", "content": "q1"},
+        {"type": "function_call", "name": "observe", "arguments": "{}", "call_id": "c1"},
+        {"type": "function_call_output", "call_id": "c1", "output": "{}"},
+        {"role": "assistant", "content": "a1"},
+        {"role": "user", "content": "q2"},
+        {"type": "function_call", "name": "observe", "arguments": "{}", "call_id": "c2"},
+        {"type": "function_call_output", "call_id": "c2", "output": "{}"},
+        {"role": "assistant", "content": "a2"},
+    ]
+    trimmed = agent_routes._trim_history(items)
+    assert trimmed[0] == {"role": "user", "content": "q2"}
+    assert len(trimmed) == 4
+
+
+def test_oldest_conversation_is_evicted_when_the_cap_is_reached(db, monkeypatch):
+    monkeypatch.setattr(agent_routes, "_MAX_SESSIONS", 2)
+    model = ScriptedModel(
+        [message("answer-a")], [message("answer-b")],
+        [message("answer-c")], [message("answer-a-again")],
+    )
+    client, _, _ = make_client(db, model)
+    try:
+        for key, question in (("a", "aaaa-marker"), ("b", "bbbb-marker"), ("c", "cccc-marker")):
+            response = client.post("/agent/turn", data={"message": question, "session_id": key})
+            assert response.status_code == 200, response.text
+        back_to_a = client.post("/agent/turn", data={
+            "message": "back-to-a-marker", "session_id": "a"})
+    finally:
+        app.dependency_overrides.clear()
+
+    assert back_to_a.status_code == 200, back_to_a.text
+    assert list(agent_routes._HISTORIES) == ["c", "a"]
+    replay = json.dumps(model.calls[3]["input"])
+    assert "aaaa-marker" not in replay  # a was evicted, so its old turn is gone
+    assert "bbbb-marker" not in replay
+    assert "back-to-a-marker" in replay
+
+
+def test_turn_rejects_an_oversized_session_id(db):
+    model = ScriptedModel([message("unused")])
+    client, _, _ = make_client(db, model)
+    try:
+        response = client.post("/agent/turn", data={"message": "hello", "session_id": "x" * 65})
+    finally:
+        app.dependency_overrides.clear()
+    assert response.status_code == 400

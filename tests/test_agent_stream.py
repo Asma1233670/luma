@@ -6,6 +6,7 @@ from agents.models.interface import Model
 from fastapi.testclient import TestClient
 from openai.types.responses import ResponseFunctionToolCall, ResponseOutputMessage, ResponseOutputText
 
+from backend.app.agent import routes as agent_routes
 from backend.app.agent.deps import get_agent
 from backend.app.agent.luma import build_agent
 from backend.app.agent.stream import FrameStreamStore, get_frame_stream
@@ -66,6 +67,7 @@ class MemoryFrameStore:
 def make_client(db, model, store):
     understanding = FakeUnderstanding()
     frames = MemoryFrameStore()
+    agent_routes._HISTORIES.clear()
     app.dependency_overrides[get_db] = lambda: db
     app.dependency_overrides[get_detector] = lambda: FakeDetector()
     app.dependency_overrides[get_understanding] = lambda: understanding

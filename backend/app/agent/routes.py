@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+from collections import OrderedDict
 from datetime import datetime, timezone
 from uuid import uuid4
 
@@ -30,6 +31,30 @@ from backend.app.vision.understanding import FrameUnderstanding
 from backend.app.vision.store import FrameStore
 
 router = APIRouter(prefix="/agent", tags=["agent"])
+
+# Chat Completions is stateless, so the recent turns of each live session are
+# resent as the conversation. They live in RAM only; a restart starts fresh.
+# The least recently used session is dropped once _MAX_SESSIONS are live.
+_HISTORIES: OrderedDict[str, list] = OrderedDict()
+_MAX_HISTORY_ITEMS = 40
+_MAX_SESSIONS = 32
+
+
+def _is_user_turn(item: object) -> bool:
+    return isinstance(item, dict) and item.get("role") == "user"
+
+
+def _trim_history(items: list) -> list:
+    """Keep whole turns, so the history never starts with an orphaned tool output."""
+    if len(items) <= _MAX_HISTORY_ITEMS:
+        return items
+    start = len(items) - _MAX_HISTORY_ITEMS
+    while start < len(items) and not _is_user_turn(items[start]):
+        start += 1
+    if start >= len(items):
+        start = next((index for index in range(len(items) - 1, -1, -1)
+                      if _is_user_turn(items[index])), 0)
+    return items[start:]
 
 
 class TurnResponse(BaseModel):
@@ -71,12 +96,17 @@ async def turn(
 ) -> TurnResponse:
     """Answer one message using the newest live frame, or an explicitly attached one.
 
-    The frame stays in memory until observe() actually uses it. A memory-only
-    question leaves no Image node and no file on disk.
+    A session id keeps the recent turns of this chat; without one the turn is a
+    one-shot. The frame stays in memory until observe() actually uses it, so a
+    memory-only question leaves no Image node and no file on disk.
     """
     question = message.strip()
     if not question:
         raise HTTPException(status_code=400, detail="The message is empty.")
+
+    session_key = (session_id or "").strip()
+    if len(session_key) > 64:
+        raise HTTPException(status_code=400, detail="Invalid session id.")
 
     data: bytes | None = None
     suffix = ".jpg"
@@ -84,8 +114,8 @@ async def turn(
     if image is not None:
         data, suffix = await validate_image(image)
         data = normalize_image(data, suffix)
-    elif session_id and session_id.strip():
-        streamed = await stream.get(session_id.strip())
+    elif session_key:
+        streamed = await stream.get(session_key)
         if streamed is not None:
             data, suffix, captured_at = streamed.data, streamed.suffix, streamed.captured_at
 
@@ -124,7 +154,17 @@ async def turn(
         identity_store=identity_store,
         service=FrameMemoryService(db=db, frames=frames),
     )
-    result = await Runner.run(agent, question, context=context)
+    history = _HISTORIES.get(session_key, []) if session_key else []
+    result = await Runner.run(
+        agent,
+        history + [{"role": "user", "content": question}],
+        context=context,
+    )
+    if session_key:
+        _HISTORIES[session_key] = _trim_history(result.to_input_list())
+        _HISTORIES.move_to_end(session_key)
+        while len(_HISTORIES) > _MAX_SESSIONS:
+            _HISTORIES.popitem(last=False)
     return TurnResponse(
         answer=str(result.final_output),
         detections=detections,
