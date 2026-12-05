@@ -15,10 +15,13 @@ from backend.app.agent.context import CurrentFrame, LumaContext
 from backend.app.agent.deps import get_agent
 from backend.app.agent.stream import FrameStreamStore, get_frame_stream
 from backend.app.db.client import LumaDB
-from backend.app.vision.deps import get_db, get_detector, get_frame_store, get_text_reader, get_understanding
+from backend.app.vision.deps import (get_db, get_detector, get_frame_store, get_identity_reader,
+                                     get_identity_store, get_text_reader, get_understanding)
 from backend.app.vision.detection.detector import Detector
 from backend.app.vision.detection.geometry import relate
 from backend.app.vision.detection.images import normalize_image
+from backend.app.vision.identity.reader import IdentityReader
+from backend.app.vision.identity.store import IdentityStore
 from backend.app.vision.memory_service import FrameMemoryService
 from backend.app.vision.models import DetectedObject
 from backend.app.vision.routes import validate_image
@@ -34,10 +37,6 @@ class TurnResponse(BaseModel):
     detections: list[DetectedObject] = []
     evidence_ids: list[str] = []  # boxes the agent actually used
     actions: list[str] = []       # tool names used, e.g. observe / last_seen
-
-
-# Older clients can keep calling /agent/chat; both paths are the same turn.
-ChatResponse = TurnResponse
 
 
 @router.post("/frame")
@@ -56,7 +55,6 @@ async def upload_frame(
 
 
 @router.post("/turn")
-@router.post("/chat")
 async def turn(
     message: str = Form(...),
     image: UploadFile | None = File(default=None),
@@ -66,6 +64,8 @@ async def turn(
     understanding: FrameUnderstanding = Depends(get_understanding),
     detector: Detector = Depends(get_detector),
     text_reader: TextReader = Depends(get_text_reader),
+    identity_reader: IdentityReader = Depends(get_identity_reader),
+    identity_store: IdentityStore = Depends(get_identity_store),
     frames: FrameStore = Depends(get_frame_store),
     stream: FrameStreamStore = Depends(get_frame_stream),
 ) -> TurnResponse:
@@ -120,6 +120,8 @@ async def turn(
         frame=frame,
         understanding=understanding,
         text_reader=text_reader,
+        identity_reader=identity_reader,
+        identity_store=identity_store,
         service=FrameMemoryService(db=db, frames=frames),
     )
     result = await Runner.run(agent, question, context=context)

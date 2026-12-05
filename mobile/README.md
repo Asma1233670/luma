@@ -50,4 +50,6 @@ publicly without adding it first.
 - Audio input / wake word (it will call the same turn endpoint)
 - Encoded video / native frame processors (this stream is ~2 JPEG frames per second)
 - Cloud multimodal description is available only if your vision endpoint accepts images (see root README)
-- Face recognition and OCR (deferred)
+- A dedicated recognition UI: identity enrolment and recall are agent-decided, so the
+  mobile client only needs the normal message turn
+- Native audio capture / wake word

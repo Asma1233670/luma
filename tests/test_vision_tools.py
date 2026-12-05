@@ -59,7 +59,8 @@ def run(tool, context, /, **args):
 
 
 def test_tools_are_documented_and_registered():
-    assert set(TOOLS) == {"observe", "remember_observation", "look", "find_object", "describe_view"}
+    assert set(TOOLS) == {"observe", "remember_observation", "enroll_identity", "forget_identity",
+                          "look", "find_object", "describe_view"}
     for tool in TOOLS.values():
         assert tool.description and "ctx" not in tool.params_json_schema["properties"]
 

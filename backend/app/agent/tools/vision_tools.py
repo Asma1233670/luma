@@ -8,20 +8,31 @@ Older look/find_object/describe_view names remain as answer-only aliases.
 from __future__ import annotations
 
 import asyncio
+import logging
 from concurrent.futures import ThreadPoolExecutor
 from typing import Literal
 
 from agents import RunContextWrapper
 
 from backend.app.agent.context import CurrentFrame, LumaContext
-from backend.app.agent.tools.base import luma_tool
+from backend.app.agent.tools.base import ToolError, luma_tool, new_id, utcnow
+from backend.app.agent.tools.graph_tools import ensure_entity, find_by_name, link_known
+from backend.app.agent.tools.memory_tools import SELF_ID, ensure_self, upsert_person
+from backend.app.config import settings
+from backend.app.vision.deps import get_identity_reader as default_identity_reader
+from backend.app.vision.deps import get_identity_store as default_identity_store
 from backend.app.vision.deps import get_text_reader as default_text_reader
 from backend.app.vision.deps import get_understanding as default_understanding
+from backend.app.vision.identity import (EnrolledSample, IdentityMatch, IdentityObservation,
+                                          IdentityReader, IdentityStore, certainty_for,
+                                          match_identities)
 from backend.app.vision.memory_service import ObservedFrame
-from backend.app.vision.models import (DetectedObject, Frame, MemoryCandidate, SceneAnalysis,
-                                       SceneObject, SpatialRelation, TextObservation)
+from backend.app.vision.models import (DetectedObject, Frame, IdentityHint, MemoryCandidate,
+                                       SceneAnalysis, SceneObject, SpatialRelation, TextObservation)
 from backend.app.vision.perception import describe
 from backend.app.vision.understanding import FrameUnderstanding
+
+log = logging.getLogger(__name__)
 
 _DEFAULT_QUESTION = "Describe what you can see in one or two short spoken sentences."
 
@@ -60,7 +71,86 @@ def _certainty(confidence: float) -> str:
     return "not sure"
 
 
-def _frame_model(frame: CurrentFrame, question: str) -> Frame:
+def _observations(value) -> list[IdentityObservation]:
+    return [item if isinstance(item, IdentityObservation) else IdentityObservation(**item)
+            for item in (value or [])]
+
+
+def _read_identities(ctx: RunContextWrapper[LumaContext], frame: CurrentFrame,
+                     detections: list[DetectedObject], *,
+                     kind: Literal["person", "pet"] | None = None
+                     ) -> tuple[list[IdentityObservation], bool]:
+    """Run the local identity reader once. A model failure is never fatal to a turn."""
+    reader: IdentityReader = ctx.context.identity_reader or default_identity_reader()
+    try:
+        return _observations(reader.read(frame.image, detections, kind=kind)), True
+    except Exception as exc:
+        log.warning("Local identity reader failed: %s", exc)
+        return [], False
+
+
+def _enrolled_samples(ctx: RunContextWrapper[LumaContext]) -> list[EnrolledSample]:
+    db = ctx.context.db
+    if db is None:
+        return []
+    rows = db.read(
+        "MATCH (e:Entity)-[:HAS_REFERENCE]->(s:IdentitySample) "
+        "RETURN e.id AS entity_id, e.name AS name, s.id AS sample_id, s.kind AS kind, "
+        "s.species AS species, s.embedding AS embedding",
+    )
+    samples: list[EnrolledSample] = []
+    for row in rows:
+        embedding = row.get("embedding") or []
+        kind = row.get("kind")
+        if kind not in ("person", "pet") or not embedding:
+            continue
+        try:
+            samples.append(EnrolledSample(
+                entity_id=row["entity_id"], name=row["name"] or "someone", kind=kind,
+                sample_id=row["sample_id"], species=row.get("species"),
+                embedding=tuple(float(v) for v in embedding),
+            ))
+        except (TypeError, ValueError):
+            continue
+    return samples
+
+
+def _recognize(ctx: RunContextWrapper[LumaContext], frame: CurrentFrame,
+               detections: list[DetectedObject]) -> tuple[list[IdentityMatch], bool]:
+    observations, checked = _read_identities(ctx, frame, detections)
+    if not checked:
+        return [], False
+    return match_identities(observations, _enrolled_samples(ctx)), True
+
+
+def _where(box) -> str:
+    """Coarse position for spoken answers, matching find_object's wording."""
+    return "left" if box.cx < 0.4 else "right" if box.cx > 0.6 else "ahead"
+
+
+def _hint(match: IdentityMatch) -> IdentityHint:
+    return IdentityHint(
+        identity_id=match.identity_id, name=match.name, kind=match.kind,
+        confidence=match.confidence, certainty=certainty_for(match.confidence),  # type: ignore[arg-type]
+        species=match.species, where=_where(match.box),
+    )
+
+
+def _match_public(match: IdentityMatch) -> dict:
+    return {
+        "identity_id": match.identity_id,
+        "name": match.name,
+        "kind": match.kind,
+        "species": match.species,
+        "where": _where(match.box),
+        "confidence": round(match.confidence, 2),
+        "certainty": certainty_for(match.confidence),
+    }
+
+
+
+def _frame_model(frame: CurrentFrame, question: str,
+                 identity_hints: list[IdentityHint] | None = None) -> Frame:
     return Frame(
         id=frame.id,
         uri=f"memory://frames/{frame.id}",  # replaced by the real URI only when remembered
@@ -69,6 +159,7 @@ def _frame_model(frame: CurrentFrame, question: str) -> Frame:
         height=frame.height,
         source=frame.source,  # type: ignore[arg-type]
         captured_at=frame.captured_at,
+        identity_hints=identity_hints or [],
     )
 
 
@@ -89,7 +180,9 @@ def _observed(frame: CurrentFrame, detections: list[DetectedObject], analysis: S
 def _finish(ctx: RunContextWrapper[LumaContext], frame: CurrentFrame,
             detections: list[DetectedObject], analysis: SceneAnalysis,
             *, remember: bool = False, candidates: list[MemoryCandidate] | None = None,
-            text_observations: list[TextObservation] | None = None) -> dict:
+            text_observations: list[TextObservation] | None = None,
+            identity_matches: list[IdentityMatch] | None = None,
+            identity_checked: bool = False) -> dict:
     """Answer from the frame; write only when the agent asked to remember."""
     observed = _observed(frame, detections, analysis, text_observations)
     ctx.context.last_observation = observed  # reuse on a later remember in this turn
@@ -104,7 +197,7 @@ def _finish(ctx: RunContextWrapper[LumaContext], frame: CurrentFrame,
             analysis.uncertainty = memory.hedges[0]     # light hedge, never a score
 
     _remember_evidence(ctx, analysis.evidence_ids)
-    return {
+    result = {
         "description": analysis.description,
         "visible_text": analysis.visible_text,
         "objects": [o.model_dump() for o in analysis.objects],
@@ -112,6 +205,10 @@ def _finish(ctx: RunContextWrapper[LumaContext], frame: CurrentFrame,
         "evidence_ids": analysis.evidence_ids,
         "remembered": remembered,
     }
+    if identity_matches is not None:
+        result["identity_matches"] = [_match_public(match) for match in identity_matches]
+        result["identity_checked"] = identity_checked
+    return result
 
 
 def _question(question: str | None, focus: str | None) -> str:
@@ -138,9 +235,10 @@ def _read_text(ctx: RunContextWrapper[LumaContext], frame: CurrentFrame,
 
 def _understanding(ctx: RunContextWrapper[LumaContext], frame: CurrentFrame,
                    detections: list[DetectedObject], prompt: str,
-                   text_observations: list[TextObservation] | None = None) -> SceneAnalysis:
+                   text_observations: list[TextObservation] | None = None,
+                   identity_hints: list[IdentityHint] | None = None) -> SceneAnalysis:
     understanding: FrameUnderstanding = ctx.context.understanding or default_understanding()
-    request = _frame_model(frame, prompt)
+    request = _frame_model(frame, prompt, identity_hints)
     text_observations = text_observations or []
     try:
         return _run(understanding.understand(request, frame.image, detections, text_observations))
@@ -155,7 +253,7 @@ def _understanding(ctx: RunContextWrapper[LumaContext], frame: CurrentFrame,
 def _observe(ctx: RunContextWrapper[LumaContext], question: str | None = None,
              focus: str | None = None, *, remember: bool = False,
              candidates: list[MemoryCandidate] | None = None,
-             read_text: bool = False) -> dict:
+             read_text: bool = False, recognize_identity: bool = False) -> dict:
     frame, detections = _detections(ctx)
     if frame is None:
         return {"error": "There is no camera frame available right now."}
@@ -163,27 +261,39 @@ def _observe(ctx: RunContextWrapper[LumaContext], question: str | None = None,
     prompt = _question(question, focus)
     frame.question = prompt
     text_observations = _read_text(ctx, frame, read_text=read_text)
-    analysis = _understanding(ctx, frame, detections, prompt, text_observations)
+    matches: list[IdentityMatch] | None = None
+    checked = False
+    if recognize_identity:
+        matches, checked = _recognize(ctx, frame, detections)
+    hints = [_hint(match) for match in (matches or [])]
+    analysis = _understanding(ctx, frame, detections, prompt, text_observations, hints)
     return _finish(ctx, frame, detections, analysis, remember=remember,
-                   candidates=candidates, text_observations=text_observations)
+                   candidates=candidates, text_observations=text_observations,
+                   identity_matches=matches, identity_checked=checked)
 
 
 @luma_tool
 def observe(ctx: RunContextWrapper[LumaContext], question: str | None = None,
-            focus: str | None = None, read_text: bool = False) -> dict:
+            focus: str | None = None, read_text: bool = False,
+            recognize_identity: bool = False) -> dict:
     """Look at the current frame and answer the user's question. This NEVER saves anything.
 
     Use this for 'what is this?', 'describe this', 'read this', 'what do you see?'
     and every other question that only needs an answer. Set read_text=True when the
     user is asking about visible words, labels, signs, screens, documents or medicine.
+    Set recognize_identity=True only when the user asks who someone/something is, whether
+    it is a saved person/pet, or asks about a person/pet Luma may already know. It checks
+    only the identities the user explicitly introduced earlier; it never names a stranger.
     When the user also wants to keep a fact, call remember_observation after this.
 
     Args:
         question: The user's exact question, e.g. 'what is on the table?'.
         focus: The named thing to look for, e.g. 'the mug', when there is one.
         read_text: Whether to run local OCR and ground the answer in readable text.
+        recognize_identity: Whether to compare the frame with saved local identities.
     """
-    return _observe(ctx, question, focus, read_text=read_text)
+    return _observe(ctx, question, focus, read_text=read_text,
+                    recognize_identity=recognize_identity)
 
 
 @luma_tool
@@ -192,7 +302,7 @@ def remember_observation(
     thing: str,
     place: str | None = None,
     context: str | None = None,
-    kind: Literal["sighting", "person", "place", "document"] = "sighting",
+    kind: Literal["sighting", "person", "pet", "place", "document"] = "sighting",
     confidence: float = 0.9,
     question: str | None = None,
     focus: str | None = None,
@@ -209,7 +319,7 @@ def remember_observation(
         thing: The person, place or thing to keep, e.g. 'keys' or 'Sara'.
         place: Where it was seen, if known.
         context: Short supporting detail, e.g. 'on the hall table'.
-        kind: One of sighting, person, place, document.
+        kind: One of sighting, person, pet, place, document.
         confidence: 0 to 1. Below 0.75 nothing is stored and one short question is returned.
         question: Only needed if observe() has not already run in this turn.
         focus: Only needed if observe() has not already run in this turn.
@@ -245,6 +355,166 @@ def remember_observation(
     )
     return _finish(ctx, frame, detections, analysis, remember=True, candidates=[candidate],
                    text_observations=text_observations)
+
+
+@luma_tool
+def enroll_identity(
+    ctx: RunContextWrapper[LumaContext],
+    name: str,
+    kind: Literal["person", "pet"] = "person",
+    relationship: str | None = None,
+    species: str | None = None,
+) -> dict:
+    """Save a local reference for a person or pet the user explicitly introduced.
+
+    Use this directly when the user says who a clearly visible person or pet is.
+    This includes the user introducing themselves: "I'm Asma", "my name is Asma"
+    or "call me Asma". For other people use "this is my sister Sarah" or "this is
+    my friend Sam"; for pets use "this is my cat Miso". It reads the current
+    camera frame itself, so call it without observing first. The name must come
+    from the user. If they only give a relationship ('my sister', 'my cat'), ask
+    once what to call them and call this only after they answer. Never enrol a
+    stranger, a generic 'man', 'woman', 'cat' or 'dog', or a guess. It saves a
+    small local reference crop, not the full camera frame.
+
+    Args:
+        name: The stable name the user gave, e.g. 'Asma', 'Sarah' or 'Miso'.
+        kind: 'person' or 'pet'.
+        relationship: Who they are to the user, e.g. 'sister', 'friend'. For the
+            user themselves use 'self'. Not their name.
+        species: For pets only, 'cat' or 'dog' when known.
+    """
+    if kind not in ("person", "pet"):
+        raise ToolError("kind must be 'person' or 'pet'.")
+    name = (name or "").strip().rstrip(".")
+    generic = {"friend", "sister", "brother", "mother", "mom", "father", "dad", "wife",
+               "husband", "partner", "son", "daughter", "cousin", "aunt", "uncle",
+               "grandma", "grandpa", "neighbor", "neighbour", "cat", "dog", "pet",
+               "man", "woman", "boy", "girl", "person", "people", "child", "baby",
+               "guy", "lady", "stranger", "someone", "somebody", "unknown"}
+    if not name or name.lower() in generic or name.lower().startswith("my "):
+        return {"saved": False, "question": "What should I call them?"}
+
+    frame, detections = _detections(ctx)
+    if frame is None:
+        return {"saved": False, "reason": "no_frame",
+                "hint": f"I need the camera to see {name} before I can save a reference."}
+    db = ctx.context.db
+    if db is None:
+        raise ToolError("The graph database is not available.")
+
+    observations, checked = _read_identities(ctx, frame, detections, kind=kind)
+    if not checked:
+        return {"saved": False, "hint": "I couldn't check the picture just now. Try again in a moment."}
+    observations = [o for o in observations if o.kind == kind]
+    if kind == "pet" and species:
+        observations = [o for o in observations if o.species in (None, species)]
+    if not observations:
+        log.info("Identity enrolment for %s (%s): no usable crop in this frame", name, kind)
+        return {"saved": False,
+                "question": f"I can't see {name} clearly yet. Move a little closer and try again."}
+    if len(observations) > 1:
+        log.info("Identity enrolment for %s (%s): %d candidates, asking which one",
+                 name, kind, len(observations))
+        noun = "person" if kind == "person" else "pet"
+        return {"saved": False, "question": f"I can see more than one {noun}. Which one is {name}?"}
+
+    observation = observations[0]
+    minimum = settings.identity_min_face_px if kind == "person" else settings.identity_min_pet_px
+    if (observation.source_width < minimum or observation.source_height < minimum
+            or not observation.embedding or not observation.crop):
+        log.info("Identity enrolment for %s (%s): crop too small (%dx%d, minimum %d)",
+                 name, kind, observation.source_width, observation.source_height, minimum)
+        return {"saved": False, "question": f"I need a closer, clearer view of {name}."}
+
+    self_relationship = {"self", "me", "myself", "user", "the user"}
+    if kind == "person" and (relationship or "").strip().lower() in self_relationship:
+        # The user is the existing fixed "self" Person, not a second Person node.
+        ensure_self(db)
+        existing = db.read("MATCH (n:Entity:Person {id:$id}) RETURN n", {"id": SELF_ID})[0]["n"]
+        aliases = sorted(set(existing.get("aliases") or [])
+                         | ({existing["name"]} if existing.get("name")
+                            and existing["name"] != name else set()))
+        entity = db.write(
+            "MATCH (n:Entity:Person {id:$id}) "
+            "SET n.name=$name, n.aliases=$aliases, n.updated_at=$now RETURN n",
+            {"id": SELF_ID, "name": name, "aliases": aliases, "now": utcnow()},
+        )[0]["n"]
+    elif kind == "person":
+        entity = upsert_person(db, name, relationship=relationship)["person"]
+    else:
+        ensure_self(db)
+        entity = ensure_entity(db, "Pet", name, {"species": species or observation.species})
+        link_known(db, entity["id"], "Entity", "OWNED_BY", "self", "Entity")
+
+    store: IdentityStore = ctx.context.identity_store or default_identity_store()
+    sample_id = new_id("idsample")
+    uri = store.save(observation.crop, entity["id"], sample_id)
+    try:
+        db.write(
+            "MATCH (e:Entity {id:$entity_id}) "
+            "CREATE (s:IdentitySample {id:$id, entity_id:$entity_id, kind:$kind, "
+            "species:$species, uri:$uri, embedding:$embedding, model:$model, "
+            "model_version:$model_version, confidence:$confidence, protected:true, "
+            "label:'reference photo', created_at:$now}) "
+            "CREATE (e)-[:HAS_REFERENCE]->(s) "
+            "RETURN s.id AS id",
+            {"entity_id": entity["id"], "id": sample_id, "kind": kind,
+             "species": species or observation.species, "uri": uri,
+             "embedding": list(observation.embedding), "model": observation.model,
+             "model_version": observation.model_version, "confidence": observation.confidence,
+             "now": utcnow()},
+        )
+    except Exception:
+        store.delete(uri)  # a failed graph write must not leave an orphan crop
+        raise
+
+    samples = db.read(
+        "MATCH (:Entity {id:$id})-[:HAS_REFERENCE]->(s:IdentitySample) "
+        "RETURN count(s) AS n", {"id": entity["id"]},
+    )[0]["n"]
+    log.info("Saved local identity reference for %s (%s); %d sample(s)", name, kind, samples)
+    return {"saved": True, "name": entity["name"], "kind": kind,
+            "relationship": relationship, "samples": samples}
+
+
+@luma_tool
+def forget_identity(ctx: RunContextWrapper[LumaContext], name: str,
+                    kind: Literal["person", "pet"] = "person") -> dict:
+    """Forget the saved reference photos for a person or pet.
+
+    Use when the user asks to forget someone's face or delete a pet's reference
+    photos. The name and relationship stay in memory; only the local biometric
+    samples and their crop files are removed.
+
+    Args:
+        name: The name the identity was saved under.
+        kind: 'person' or 'pet'.
+    """
+    if kind not in ("person", "pet"):
+        raise ToolError("kind must be 'person' or 'pet'.")
+    db = ctx.context.db
+    if db is None:
+        raise ToolError("The graph database is not available.")
+    label = "Person" if kind == "person" else "Pet"
+    entity = find_by_name(db, label, (name or "").strip())
+    if entity is None:
+        return {"forgotten": False, "name": name, "kind": kind,
+                "hint": f"I don't have a saved {kind} called {name}."}
+
+    rows = db.read(
+        "MATCH (:Entity {id:$id})-[:HAS_REFERENCE]->(s:IdentitySample) "
+        "RETURN s.id AS id, s.uri AS uri", {"id": entity["id"]},
+    )
+    store: IdentityStore = ctx.context.identity_store or default_identity_store()
+    for row in rows:
+        store.delete(row.get("uri"))
+    if rows:
+        with db.transaction():
+            for row in rows:
+                db.write("MATCH (s:IdentitySample {id:$id}) DETACH DELETE s", {"id": row["id"]})
+    return {"forgotten": True, "name": entity["name"], "kind": kind,
+            "samples_removed": len(rows)}
 
 
 @luma_tool

@@ -11,8 +11,11 @@ from typing import Any
 import relate
 
 BASE_LABELS = ("Entity", "Event")
-MEDIA_LABELS = frozenset({"Session", "Image", "AudioClip", "TextBlock"})
+MEDIA_LABELS = frozenset({"Session", "Image", "AudioClip", "TextBlock", "IdentitySample"})
 PERCEPTION_LABELS = frozenset({"Detection", "Utterance"})
+SENSITIVE_KEYS = frozenset({"embedding", "face_embedding", "crop_uri", "crop_path", "sample_uri"})
+# IdentitySample may be inspected as a node, but never its crop location or vector.
+IDENTITY_HIDDEN_PROPS = frozenset({"uri", "crop_uri", "crop_path", "sample_uri", "embedding"})
 MAX_TEXT = 600           # long values (OCR text, notes) are cut for the browser
 LABEL_CHARS = 28         # characters of a node's name shown on the canvas
 # When a graph is too big, keep layers in this order of importance.
@@ -49,7 +52,7 @@ def display_name(kind: str, props: dict) -> str:
 
 
 def clean_value(key: str, value: Any) -> Any:
-    if key == "embedding" and isinstance(value, (list, tuple)):
+    if key in SENSITIVE_KEYS and isinstance(value, (list, tuple)):
         return f"[{len(value)} numbers, hidden]"
     if isinstance(value, datetime):
         return (value if value.tzinfo else value.replace(tzinfo=timezone.utc)).isoformat()
@@ -64,6 +67,13 @@ def clean_value(key: str, value: Any) -> Any:
 
 def clean_props(props: dict | None) -> dict:
     return {k: clean_value(k, v) for k, v in (props or {}).items()}
+
+
+def _identity_safe(labels: list[str], props: dict) -> dict:
+    """Never send a reference-crop path or biometric vector to the browser."""
+    if "IdentitySample" not in labels:
+        return props
+    return {k: v for k, v in props.items() if k not in IDENTITY_HIDDEN_PROPS}
 
 
 def _rows(conn, query: str) -> list[dict]:
@@ -86,7 +96,7 @@ def read_graph(db_path: str, max_nodes: int = 3000) -> dict:
     for r in node_rows:
         labels = list(r["labels"])
         kind, layer = classify(labels)
-        props = clean_props(r["props"])
+        props = _identity_safe(labels, clean_props(r["props"]))
         nodes.append({"id": r["nid"], "labels": labels, "kind": kind, "layer": layer,
                       "name": display_name(kind, props), "props": props})
 

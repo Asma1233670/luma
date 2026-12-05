@@ -70,6 +70,18 @@ class DetectedObject(BaseModel):
     relation: str | None = None  # spoken phrase, e.g. "on the dining table"
 
 
+class IdentityHint(BaseModel):
+    """A saved-identity candidate for the vision prompt, never biometric data."""
+
+    identity_id: str
+    name: str
+    kind: Literal["person", "pet"]
+    confidence: float = Field(ge=0, le=1)
+    certainty: Literal["certain", "fairly sure", "not sure"]
+    species: str | None = None
+    where: str | None = None   # coarse image position: left / right / ahead
+
+
 class Frame(BaseModel):
     id: str
     uri: str
@@ -78,6 +90,8 @@ class Frame(BaseModel):
     height: int | None = None
     source: Literal["camera", "file", "demo"] = "camera"
     question: str | None = None
+    # Grounded local matches for this frame only. Empty means "do not name anyone".
+    identity_hints: list[IdentityHint] = Field(default_factory=list)
 
 
 class SceneObject(BaseModel):
@@ -90,7 +104,7 @@ class SceneObject(BaseModel):
 class MemoryCandidate(BaseModel):
     """A fact the model noticed, ready for confidence-gated verification and storage."""
 
-    kind: Literal["sighting", "person", "place", "document", "reminder", "other"]
+    kind: Literal["sighting", "person", "pet", "place", "document", "reminder", "other"]
     text: str
     confidence: float = Field(ge=0, le=1)
     thing: str | None = None   # object/person/place name, extracted from the frame

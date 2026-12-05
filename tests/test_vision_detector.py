@@ -2,7 +2,7 @@
 import numpy as np
 from PIL import Image
 
-from backend.app.vision.detection.detector import OnnxDetector, letterbox
+from backend.app.vision.detection.detector import YoloDetector, letterbox
 from conftest import make_png
 
 
@@ -25,7 +25,7 @@ def test_detector_maps_letterboxed_box_back_to_normalised_coordinates():
     # 100x50 image -> 640x320 after letterboxing, padded 160px top and bottom.
     # A 100x100 letterboxed box centred at (320,320) lands mid-frame.
     raw = outputs([(320, 320, 100, 100)], [41], [0.95])  # 41 = cup
-    detector = OnnxDetector(size=640, confidence=0.35, infer=lambda tensor: raw)
+    detector = YoloDetector(size=640, confidence=0.35, infer=lambda tensor: raw)
 
     found = detector.detect(make_png(100, 50))
 
@@ -40,7 +40,7 @@ def test_detector_maps_letterboxed_box_back_to_normalised_coordinates():
 
 def test_detector_drops_low_confidence_predictions():
     raw = outputs([(320, 320, 100, 100)], [41], [0.1])
-    detector = OnnxDetector(confidence=0.5, infer=lambda tensor: raw)
+    detector = YoloDetector(confidence=0.5, infer=lambda tensor: raw)
     assert detector.detect(make_png(100, 50)) == []
 
 
@@ -50,11 +50,11 @@ def test_detector_suppresses_overlapping_duplicates():
         [41, 41],
         [0.95, 0.9],
     )
-    detector = OnnxDetector(iou=0.5, infer=lambda tensor: raw)
+    detector = YoloDetector(iou=0.5, infer=lambda tensor: raw)
     assert len(detector.detect(make_png(100, 50))) == 1
 
 
 def test_detector_accepts_transposed_output_shape():
     raw = np.transpose(outputs([(320, 320, 100, 100)], [41], [0.95]), (0, 2, 1))
-    detector = OnnxDetector(infer=lambda tensor: raw)
+    detector = YoloDetector(infer=lambda tensor: raw)
     assert detector.detect(make_png(100, 50))[0].label == "cup"

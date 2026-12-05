@@ -25,7 +25,8 @@ HEDGE_CONFIDENCE = 0.75   # at or above: remember, but speak with a light hedge
 
 # Only these candidates become Sightings. Reminders and uncategorised notes need
 # their own tools; storing them as generic objects would invent a fact.
-_KIND_LABELS = {"sighting": "Object", "person": "Person", "place": "Place", "document": "Document"}
+_KIND_LABELS = {"sighting": "Object", "person": "Person", "pet": "Pet",
+                "place": "Place", "document": "Document"}
 
 
 @dataclass

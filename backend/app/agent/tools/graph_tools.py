@@ -32,7 +32,11 @@ def public(node: dict | None) -> dict | None:
 
 def strip_embeddings(value):
     if isinstance(value, dict):
-        return {k: strip_embeddings(v) for k, v in value.items() if k != "embedding"}
+        labels = value.get("_labels") or []
+        hidden = {"embedding"}
+        if "IdentitySample" in labels:
+            hidden |= {"uri", "crop_uri", "crop_path", "sample_uri"}
+        return {k: strip_embeddings(v) for k, v in value.items() if k not in hidden}
     if isinstance(value, list):
         return [strip_embeddings(v) for v in value]
     return value
@@ -274,8 +278,10 @@ def get_node(ctx: RunContextWrapper[LumaContext], id: str) -> dict:
     inc = db.read(f"MATCH (n:{b} {{id:$id}})<-[r]-(m) RETURN r, m LIMIT 25", {"id": id})
     brief = lambda m: {k: m[k] for k in ("id", "name", "_labels") if k in m}  # noqa: E731
     return {"node": public(node),
-            "connections": [{"direction": "out", "rel": r["r"]["_type"], "node": brief(r["m"])} for r in out] +
-                           [{"direction": "in", "rel": r["r"]["_type"], "node": brief(r["m"])} for r in inc]}
+            "connections": [{"direction": "out", "rel": r["r"]["_type"], "node": brief(r["m"])} for r in out
+                            if r["r"]["_type"] != "HAS_REFERENCE"] +
+                           [{"direction": "in", "rel": r["r"]["_type"], "node": brief(r["m"])} for r in inc
+                            if r["r"]["_type"] != "HAS_REFERENCE"]}
 
 
 @luma_tool(strict=False)

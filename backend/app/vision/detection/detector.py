@@ -108,7 +108,7 @@ def _nms(boxes: np.ndarray, scores: np.ndarray, threshold: float) -> list[int]:
     return kept
 
 
-class OnnxDetector:
+class YoloDetector:
     def __init__(
         self,
         model: str | Path | None = None,

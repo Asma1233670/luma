@@ -8,7 +8,6 @@ from functools import lru_cache
 from PIL import Image, ImageOps
 
 from backend.app.vision.models import Box, TextObservation
-from backend.app.vision.ocr.reader import TextReader
 
 log = logging.getLogger(__name__)
 

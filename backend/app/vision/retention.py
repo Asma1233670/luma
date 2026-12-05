@@ -4,6 +4,10 @@ Raw JPEGs are prunable after 48h. Image/Detection nodes go after 7 days. When an
 Image goes, its EVIDENCE edges go with it, but the Sighting nodes (and the
 Person/Place/Object nodes they point to) stay. Text follows a similar rule:
 7 days, or 30 when attached to a Document.
+
+``IdentitySample`` reference crops are deliberately outside every TTL here. They
+live under the identities directory (never ``frames/``) and are removed only by
+``forget_identity``, when the user explicitly asks.
 """
 from __future__ import annotations
 

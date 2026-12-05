@@ -10,6 +10,8 @@ from backend.app.vision.ocr.reader import TextReader
 from backend.app.vision.understanding import FrameUnderstanding
 
 if TYPE_CHECKING:  # avoids a cycle: memory_service -> consolidate -> memory_tools
+    from backend.app.vision.identity.reader import IdentityReader
+    from backend.app.vision.identity.store import IdentityStore
     from backend.app.vision.memory_service import FrameMemoryService, ObservedFrame
 
 
@@ -38,6 +40,8 @@ class LumaContext:
     frame: CurrentFrame | None = None
     understanding: FrameUnderstanding | None = None
     text_reader: TextReader | None = None
+    identity_reader: IdentityReader | None = None
+    identity_store: IdentityStore | None = None
     service: FrameMemoryService | None = None
     # Cached from the last observe() in this turn, so remembering needs no second model call.
     last_observation: ObservedFrame | None = None

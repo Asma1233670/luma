@@ -1,7 +1,6 @@
 """HTTP turns: the agent decides whether to observe a frame, use memory, or both."""
 import json
 
-import pytest
 from agents import ModelResponse, Usage
 from agents.models.interface import Model
 from fastapi.testclient import TestClient
@@ -80,8 +79,7 @@ def make_client(db, model, memories=None):
     return TestClient(app), understanding, frames
 
 
-@pytest.mark.parametrize("endpoint", ["/agent/turn", "/agent/chat"])
-def test_turn_with_frame_lets_the_agent_observe(db, sample_png, endpoint):
+def test_turn_with_frame_lets_the_agent_observe(db, sample_png):
     memories = [MemoryCandidate(kind="sighting", text="cup on the table", thing="cup",
                                 place="table", confidence=0.95)]
     model = ScriptedModel([tool_call("observe", {"question": "what do you see?"}, "c1")],
@@ -89,7 +87,7 @@ def test_turn_with_frame_lets_the_agent_observe(db, sample_png, endpoint):
     client, understanding, frames = make_client(db, model, memories)
     try:
         response = client.post(
-            endpoint,
+            "/agent/turn",
             data={"message": "what do you see?"},
             files={"image": ("frame.png", sample_png, "image/png")},
         )
