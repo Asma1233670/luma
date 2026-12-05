@@ -12,7 +12,7 @@ REL_TYPE_RE = re.compile(r"^[A-Z][A-Z0-9_]{1,39}$")      # UPPER_SNAKE
 # Luma's pipelines. The agent may read them but never create or relabel them.
 LOCKED_LABELS = frozenset({
     "Entity", "Event", "EntityType",
-    "Session", "Image", "AudioClip", "TextBlock",
+    "Session", "Image", "AudioClip", "TextBlock", "IdentitySample",
     "Detection", "Utterance",
 })
 

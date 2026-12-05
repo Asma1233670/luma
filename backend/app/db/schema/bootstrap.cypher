@@ -7,6 +7,7 @@ CREATE CONSTRAINT session_id     IF NOT EXISTS FOR (n:Session)    REQUIRE n.id I
 CREATE CONSTRAINT image_id       IF NOT EXISTS FOR (n:Image)      REQUIRE n.id IS UNIQUE;
 CREATE CONSTRAINT audioclip_id   IF NOT EXISTS FOR (n:AudioClip)  REQUIRE n.id IS UNIQUE;
 CREATE CONSTRAINT textblock_id   IF NOT EXISTS FOR (n:TextBlock)  REQUIRE n.id IS UNIQUE;
+CREATE CONSTRAINT identitysample_id IF NOT EXISTS FOR (n:IdentitySample) REQUIRE n.id IS UNIQUE;
 CREATE CONSTRAINT detection_id   IF NOT EXISTS FOR (n:Detection)  REQUIRE n.id IS UNIQUE;
 CREATE CONSTRAINT utterance_id   IF NOT EXISTS FOR (n:Utterance)  REQUIRE n.id IS UNIQUE;
 CREATE CONSTRAINT entitytype_key IF NOT EXISTS FOR (n:EntityType) REQUIRE n.key IS UNIQUE;
@@ -18,6 +19,7 @@ CREATE INDEX image_captured    IF NOT EXISTS FOR (n:Image)      ON (n.captured_a
 CREATE INDEX detection_created IF NOT EXISTS FOR (n:Detection)  ON (n.created_at);
 CREATE INDEX utterance_created IF NOT EXISTS FOR (n:Utterance)  ON (n.created_at);
 CREATE INDEX textblock_created IF NOT EXISTS FOR (n:TextBlock)  ON (n.created_at);
+CREATE INDEX identitysample_entity IF NOT EXISTS FOR (n:IdentitySample) ON (n.entity_id);
 
 // ---- Full-text ----
 CREATE FULLTEXT INDEX entity_text    IF NOT EXISTS FOR (n:Entity)    ON EACH [n.name, n.description];

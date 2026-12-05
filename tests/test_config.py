@@ -47,3 +47,10 @@ def test_falls_back_to_utc_without_zone_information(monkeypatch, tmp_path):
     monkeypatch.setattr(config_module, "TZ_FILE", tmp_path / "timezone")
     monkeypatch.setattr(config_module, "LOCALTIME_FILE", tmp_path / "localtime")
     assert config_module.detect_timezone() == "UTC"
+
+
+def test_one_model_configuration_for_text_and_frames():
+    for name in ("api_key", "base_url", "model"):
+        assert hasattr(config_module.Settings, name)
+    for name in ("vision_base_url", "vision_api_key", "vision_model"):
+        assert not hasattr(config_module.Settings, name)

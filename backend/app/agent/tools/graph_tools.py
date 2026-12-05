@@ -32,7 +32,11 @@ def public(node: dict | None) -> dict | None:
 
 def strip_embeddings(value):
     if isinstance(value, dict):
-        return {k: strip_embeddings(v) for k, v in value.items() if k != "embedding"}
+        labels = value.get("_labels") or []
+        hidden = {"embedding"}
+        if "IdentitySample" in labels:
+            hidden |= {"uri", "crop_uri", "crop_path", "sample_uri"}
+        return {k: strip_embeddings(v) for k, v in value.items() if k not in hidden}
     if isinstance(value, list):
         return [strip_embeddings(v) for v in value]
     return value
@@ -72,7 +76,7 @@ def similar_entities(db: LumaDB, query: str, *, label: str | None = None, limit:
     """Names that look like `query`. READ-ONLY hints: never resolves or writes anything.
 
     Kept deliberately conservative: exact label scope when given, a bounded candidate
-    set, and a score so the agent can say "Did you mean ...?" instead of guessing.
+    set, and a score so the agent can ask one short natural question instead of guessing.
     """
     q = folded(query)
     if len(q) < 3:
@@ -252,9 +256,11 @@ def find_entities(ctx: RunContextWrapper[LumaContext], query: str, label: str | 
     if not matches:
         suggestions = similar_entities(db, q, label=label)
         if suggestions:
-            names = ", ".join(repr(s["name"]) for s in suggestions)
+            names = ", ".join(s["name"] for s in suggestions)
             return {"matches": [], "did_you_mean": [s["name"] for s in suggestions],
-                    "candidates": suggestions, "hint": f"Nothing called {q!r}. Did you mean {names}?"}
+                    "candidates": suggestions,
+                    "hint": (f"Nothing called {q!r}. Close names: {names}. "
+                             "Use one only if it clearly matches; otherwise ask one short natural question.")}
     return {"matches": matches}
 
 
@@ -272,8 +278,10 @@ def get_node(ctx: RunContextWrapper[LumaContext], id: str) -> dict:
     inc = db.read(f"MATCH (n:{b} {{id:$id}})<-[r]-(m) RETURN r, m LIMIT 25", {"id": id})
     brief = lambda m: {k: m[k] for k in ("id", "name", "_labels") if k in m}  # noqa: E731
     return {"node": public(node),
-            "connections": [{"direction": "out", "rel": r["r"]["_type"], "node": brief(r["m"])} for r in out] +
-                           [{"direction": "in", "rel": r["r"]["_type"], "node": brief(r["m"])} for r in inc]}
+            "connections": [{"direction": "out", "rel": r["r"]["_type"], "node": brief(r["m"])} for r in out
+                            if r["r"]["_type"] != "HAS_REFERENCE"] +
+                           [{"direction": "in", "rel": r["r"]["_type"], "node": brief(r["m"])} for r in inc
+                            if r["r"]["_type"] != "HAS_REFERENCE"]}
 
 
 @luma_tool(strict=False)

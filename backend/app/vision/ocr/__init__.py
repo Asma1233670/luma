@@ -1,0 +1,1 @@
+"""OCR boundary: extract readable text from a frame on demand."""

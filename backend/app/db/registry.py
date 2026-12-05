@@ -23,11 +23,13 @@ BUILTIN_TYPES: list[tuple[str, str, str, str, list[str]]] = [
     ("Image", "node", "media", "A camera frame Luma looked at", ["uri", "captured_at", "caption", "embedding"]),
     ("AudioClip", "node", "media", "A piece of audio Luma heard", ["uri", "captured_at", "transcript", "embedding"]),
     ("TextBlock", "node", "media", "Text from OCR or typed/pasted input", ["text", "origin", "embedding"]),
+    ("IdentitySample", "node", "media", "A protected local reference crop for an introduced person or pet", ["uri", "embedding", "model", "created_at"]),
     # perception layer
     ("Detection", "node", "perception", "A region of an Image the vision model recognised", ["label", "bbox", "confidence", "embedding"]),
     ("Utterance", "node", "perception", "A segment of speech inside an AudioClip", ["text", "speaker_hint", "start_ms", "end_ms"]),
     # world model: persistent things
     ("Person", "node", "world", "A person the user knows or met", ["name", "phone", "email", "notes"]),
+    ("Pet", "node", "world", "A pet the user introduced and Luma may recognise", ["name", "species", "breed"]),
     ("Object", "node", "world", "A physical item the user owns or cares about", ["name", "category", "description"]),
     ("Place", "node", "world", "A location: room, building, shop", ["name", "kind", "details"]),
     ("Document", "node", "world", "A paper, letter, label or other readable item", ["title", "kind", "content"]),
@@ -48,6 +50,7 @@ BUILTIN_TYPES: list[tuple[str, str, str, str, list[str]]] = [
     ("LEFT_OF", "relationship", "perception", "Spatial: to the left of", []),
     ("SIGHTING_OF", "relationship", "perception", "Detection resolved to a persistent Entity", ["confidence"]),
     ("PROMOTED_TO", "relationship", "perception", "Detection was consolidated into a Sighting", []),
+    ("HAS_REFERENCE", "relationship", "media", "Entity has a protected local identity reference sample", []),
     ("TAKEN_IN", "relationship", "world", "Image was captured at a Place", []),
     ("OF", "relationship", "world", "Sighting/Memory is about an Entity", []),
     ("IN", "relationship", "world", "Sighting happened in a Place", []),

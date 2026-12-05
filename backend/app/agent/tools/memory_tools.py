@@ -1,5 +1,5 @@
 """Luma's everyday memory: people, where things were seen, appointments, reminders."""
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 from agents import RunContextWrapper
 
@@ -13,6 +13,52 @@ from backend.app.db.client import LumaDB
 from backend.app.db.guards import normalize_label
 
 SELF_ID = "self"
+# A repeat of the same thing in the same place within this window updates the
+# existing Sighting's last_seen. Older repeats stay separate events, so history
+# is not flattened into one node forever.
+RECENT_SIGHTING_WINDOW = timedelta(hours=24)
+
+
+def _as_datetime(value) -> datetime | None:
+    """Relate may return datetimes or ISO strings depending on the API path."""
+    if isinstance(value, datetime):
+        return value
+    if isinstance(value, str):
+        try:
+            return parse_time(value)
+        except ToolError:
+            return None
+    return None
+
+
+def _recent_sighting_id(db: LumaDB, thing_id: str, place_id: str | None, when: datetime) -> str | None:
+    """Find a same thing/place sighting recent enough to update instead of duplicating."""
+    if place_id:
+        rows = db.read(
+            "MATCH (s:Sighting)-[:OF]->(:Entity {id:$thing}) "
+            "MATCH (s)-[:IN]->(:Entity {id:$place}) "
+            "RETURN s.id AS id, s.at AS at, s.last_seen AS last_seen",
+            {"thing": thing_id, "place": place_id},
+        )
+    else:
+        rows = db.read(
+            "MATCH (s:Sighting)-[:OF]->(:Entity {id:$thing}) "
+            "WHERE NOT (s)-[:IN]->(:Entity) "
+            "RETURN s.id AS id, s.at AS at, s.last_seen AS last_seen",
+            {"thing": thing_id},
+        )
+
+    cutoff = when - RECENT_SIGHTING_WINDOW
+    newest: tuple[datetime, str] | None = None
+    for row in rows:
+        seen = _as_datetime(row.get("last_seen") or row.get("at"))
+        if seen is None:
+            continue
+        if seen.tzinfo is None:
+            seen = seen.replace(tzinfo=timezone.utc)
+        if seen >= cutoff and (newest is None or seen > newest[0]):
+            newest = (seen, row["id"])
+    return newest[1] if newest else None
 
 
 def ensure_self(db: LumaDB) -> None:
@@ -64,12 +110,55 @@ def add_person(ctx: RunContextWrapper[LumaContext], name: str, relationship: str
 
 
 # ---- where things were seen -----------------------------------------------------------------
+def record_sighting_data(db, *, thing: str, place: str | None = None, context: str | None = None,
+                         at: str | datetime | None = None, thing_label: str = "Object",
+                         with_people: list[str] | None = None, confidence: float = 0.9,
+                         evidence_image_id: str | None = None) -> dict:
+    """The single write path for sightings, used by both the tool and vision consolidation."""
+    label = normalize_label(thing_label)
+    t = registry.get_type(db, label, "node")
+    if t is None or t["base"] != "Entity":
+        raise ToolError(f"thing_label {label!r} must be a registered persistent type (see list_types).")
+    when = parse_time(at) if isinstance(at, str) else (at or base.utcnow())
+    entity = ensure_entity(db, label, thing)
+    where = ensure_entity(db, "Place", place) if place else None
+    people, unknown = [], []
+    for n in with_people or []:
+        p = find_by_name(db, "Person", n)
+        if p:
+            people.append(p)
+        else:
+            unknown.append(n)
+    details = {"confidence": float(confidence), **({"context": context} if context else {})}
+    recent_id = _recent_sighting_id(db, entity["id"], where["id"] if where else None, when)
+    with db.transaction():
+        if recent_id:
+            s = db.write(
+                "MATCH (s:Sighting {id:$id}) SET s += $p, s.last_seen=$seen, s.updated_at=$now RETURN s",
+                {"id": recent_id, "p": details, "seen": when, "now": base.utcnow()},
+            )[0]["s"]
+        else:
+            s = insert_node(db, "Sighting", "Event", f"{entity['name']} seen",
+                            {"at": when, "last_seen": when, **details})
+        link_known(db, s["id"], "Event", "OF", entity["id"], "Entity")
+        if where:
+            link_known(db, s["id"], "Event", "IN", where["id"], "Entity")
+        for p in people:
+            link_known(db, s["id"], "Event", "WITH", p["id"], "Entity")
+        if evidence_image_id:
+            link_known(db, s["id"], "Event", "EVIDENCE", evidence_image_id, "Image")
+    return {"sighting": s, "thing": entity, "place": where, "people_not_known": unknown,
+            "merged": recent_id is not None}
+
+
 @luma_tool
 def record_sighting(ctx: RunContextWrapper[LumaContext], thing: str, place: str | None = None,
                     context: str | None = None, at: str | None = None, thing_label: str = "Object",
                     with_people: list[str] | None = None, confidence: float = 0.9) -> dict:
     """Note that something was seen or left somewhere, from what the user says or what you observe.
-    Creates the thing and the place if they are new. Use for 'I left my glasses in the kitchen'.
+    Creates the thing and the place if they are new. A repeat in the same place within 24 hours
+    updates the existing sighting's last_seen instead of making another event. Use for 'I left my
+    glasses in the kitchen'.
 
     Args:
         thing: What was seen, e.g. 'glasses'.
@@ -80,30 +169,10 @@ def record_sighting(ctx: RunContextWrapper[LumaContext], thing: str, place: str 
         with_people: Names of known people who were present.
         confidence: 0 to 1. Lower it when the user is unsure.
     """
-    db = ctx.context.db
-    label = normalize_label(thing_label)
-    t = registry.get_type(db, label, "node")
-    if t is None or t["base"] != "Entity":
-        raise ToolError(f"thing_label {label!r} must be a registered persistent type (see list_types).")
-    when = parse_time(at) if at else base.utcnow()
-    entity = ensure_entity(db, label, thing)
-    where = ensure_entity(db, "Place", place) if place else None
-    people, unknown = [], []
-    for n in with_people or []:
-        p = find_by_name(db, "Person", n)
-        if p:
-            people.append(p)
-        else:
-            unknown.append(n)
-    props = {"at": when, "confidence": float(confidence), **({"context": context} if context else {})}
-    with db.transaction():
-        s = insert_node(db, "Sighting", "Event", f"{entity['name']} seen", props)
-        link_known(db, s["id"], "Event", "OF", entity["id"], "Entity")
-        if where:
-            link_known(db, s["id"], "Event", "IN", where["id"], "Entity")
-        for p in people:
-            link_known(db, s["id"], "Event", "WITH", p["id"], "Entity")
-    return {"sighting": s, "thing": entity, "place": where, "people_not_known": unknown}
+    return record_sighting_data(
+        ctx.context.db, thing=thing, place=place, context=context, at=at,
+        thing_label=thing_label, with_people=with_people, confidence=confidence,
+    )
 
 
 @luma_tool
@@ -123,7 +192,8 @@ def last_seen(ctx: RunContextWrapper[LumaContext], thing: str, limit: int = 3) -
         names = [c["name"] for c in candidates]
         hint = f"Nothing remembered called {thing!r}."
         if names:
-            hint += " Did you mean " + ", ".join(repr(n) for n in names) + "?"
+            hint += (" Close names: " + ", ".join(names)
+                     + ". Use one only if it clearly matches; otherwise ask one short natural question.")
         return {"found": False, "did_you_mean": names, "candidates": candidates, "hint": hint}
     rows = db.read(
         "MATCH (s:Sighting)-[:OF]->(e:Entity {id:$id}) OPTIONAL MATCH (s)-[:IN]->(p:Place) "

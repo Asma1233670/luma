@@ -114,6 +114,13 @@ def luma_tool(fn=None, *, strict: bool = True):
     def wrap(f):
         @functools.wraps(f)
         def wrapper(*args, **kwargs):
+            # Record which tools the agent chose. Lets the client report
+            # observe / memory / both without a second round trip.
+            ctx = kwargs.get("ctx") or (args[0] if args else None)
+            context = getattr(ctx, "context", None)
+            actions = getattr(context, "actions", None)
+            if actions is not None and f.__name__ not in actions:
+                actions.append(f.__name__)
             return json.dumps(jsonable(f(*args, **kwargs)), ensure_ascii=False)
 
         holder: dict = {}  # lets the error handler see its own tool (created just below)

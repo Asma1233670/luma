@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Explore Luma's live connected memory with Relate WebAssembly. Run ./view_graph.sh, then open /viz/.">
+  <title>Luma memory graph</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>Luma memory graph</h1>
+    <span class="meta" id="stats">Reading graph…</span>
+    <span class="badge" id="engine-state">Loading Relate…</span>
+    <span class="spacer"></span>
+    <input type="search" id="search" placeholder="Search memories…" aria-label="Search memories">
+    <span class="meta" id="matches" aria-live="polite"></span>
+    <label class="toggle"><input type="checkbox" id="edgeLabels"> Link names</label>
+    <label class="toggle"><input type="checkbox" id="physics" checked> Motion</label>
+    <button id="fit" type="button">Fit view</button>
+    <button id="cypher-toggle" type="button">Cypher</button>
+    <button id="refresh" type="button">Refresh</button>
+  </header>
+  <main id="main">
+    <aside id="legend" aria-label="Types"></aside>
+    <div id="stage">
+      <div id="net"></div>
+      <div id="empty" hidden>The graph is empty. Chat with Luma, then refresh this page.</div>
+      <div id="banner" role="alert"></div>
+      <section id="cypher-panel" hidden aria-label="Cypher queries">
+        <div class="query-head">
+          <strong>Ask the graph</strong>
+          <button id="cypher-close" type="button">Close</button>
+        </div>
+        <p class="query-note" id="query-note">Read-only Cypher against the current graph.</p>
+        <div id="presets" class="presets"></div>
+        <label class="sr-only" for="cypher">Cypher query</label>
+        <textarea id="cypher" rows="7" spellcheck="false"></textarea>
+        <button id="run" class="query-run" type="button">Run query</button>
+        <pre id="result" aria-live="polite">Ready.</pre>
+      </section>
+    </div>
+    <aside id="details" aria-live="polite"></aside>
+  </main>
+</div>
+
+<script src="./vis-network.min.js"></script>
+<script type="module" src="./app.js"></script>
+</body>
+</html>
