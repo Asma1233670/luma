@@ -86,7 +86,14 @@ def test_dev_harness_is_served(client):
     assert "getUserMedia" in response.text and "drawBoxes" in response.text
     assert "confirmed(" in response.text  # only model-grounded boxes are drawn
     assert "/agent/frame" in response.text and "/agent/turn" in response.text
-    assert 'id="send"' in response.text and 'id="look"' not in response.text
+    assert "/agent/voice" in response.text  # the browser uses the same audio path
+    assert "MediaRecorder" in response.text and "startListening" in response.text
+    assert 'id="talk"' in response.text and 'id="send"' in response.text
+    assert 'id="look"' not in response.text
+
+    home = test_client.get("/")
+    assert home.status_code == 200
+    assert home.text == response.text  # the app lives at the site root
 
 
 def test_look_returns_detections_and_evidence(client, sample_png):

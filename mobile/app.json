@@ -11,13 +11,19 @@
         {
           "cameraPermission": "Luma uses the camera to tell you what is in front of you."
         }
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Luma uses the microphone to hear your questions."
+        }
       ]
     ],
     "ios": {
       "supportsTablet": true
     },
     "android": {
-      "permissions": ["CAMERA"],
+      "permissions": ["CAMERA", "RECORD_AUDIO"],
       "usesCleartextTraffic": true
     }
   }

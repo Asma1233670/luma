@@ -1,4 +1,4 @@
-"""Shared tool plumbing for the OpenAI Agents SDK.
+"""Shared tool plumbing for the Agents SDK.
 
 Tools are plain functions decorated with @luma_tool. The SDK builds each tool's JSON schema from
 the type hints and the docstring (summary = tool description, `Args:` = parameter descriptions).
@@ -62,8 +62,8 @@ def _matches(spec: dict, value: Any) -> bool:
 def argument_hint(tool: FunctionTool | None, raw_arguments: str) -> str:
     """Explain what is wrong with a call using only the tool's schema (never the argument VALUES).
 
-    The Agents SDK strips validation details by default (OPENAI_AGENTS_DONT_LOG_TOOL_DATA=1) so that
-    personal data can't leak into logs. That leaves the model unable to correct itself, so we rebuild a
+    The Agents SDK strips validation details by default so that personal data
+    can't leak into logs. That leaves the model unable to correct itself, so we rebuild a
     helpful message from names and types alone.
     """
     if tool is None:

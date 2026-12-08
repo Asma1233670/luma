@@ -1,10 +1,48 @@
 import { useEffect, useRef, useState } from "react";
-import { Button, LayoutChangeEvent, StyleSheet, Text, TextInput, View } from "react-native";
+import {
+  AccessibilityInfo,
+  AppState,
+  Button,
+  LayoutChangeEvent,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+  type DimensionValue,
+} from "react-native";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import * as Speech from "expo-speech";
-import { DEFAULT_URL, sendFrame, turn, type DetectedObject } from "./src/api";
+import * as Haptics from "expo-haptics";
+import {
+  RecordingPresets,
+  requestRecordingPermissionsAsync,
+  setAudioModeAsync,
+  useAudioRecorder,
+  useAudioRecorderState,
+} from "expo-audio";
+import { DEFAULT_URL, sendFrame, voiceTurn, type DetectedObject } from "./src/api";
 
 const FRAME_INTERVAL_MS = 500; // about 2 frames per second: live enough without a native dev build
+
+// Voice is one tap per question: record, answer, stop. Silence ends the clip on
+// its own; tapping again ends it early and the 15 s cap is a backstop. The audio
+// goes straight to the omni model; the backend returns the words it heard.
+const SILENCE_DB = -40;
+const SILENCE_MS = 1200;
+const MIN_SPEECH_MS = 700;
+const MAX_RECORDING_MS = 15000;
+const RELISTEN_DELAY_MS = 700;
+
+// A stable object: the recorder is recreated if this identity changes each render.
+const VOICE_RECORDING = {
+  ...RecordingPresets.HIGH_QUALITY,
+  isMeteringEnabled: true,
+  numberOfChannels: 1,
+  sampleRate: 16000,
+};
+
+type VoiceState = "idle" | "listening" | "thinking" | "speaking";
 
 function newSessionId(): string {
   return `m-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
@@ -14,19 +52,29 @@ export default function App() {
   const camera = useRef<CameraView>(null);
   const [permission, requestPermission] = useCameraPermissions();
   const [url, setUrl] = useState(DEFAULT_URL);
-  const [message, setMessage] = useState("");
   const [answer, setAnswer] = useState("");
+  const [transcript, setTranscript] = useState("");
   const [detections, setDetections] = useState<DetectedObject[]>([]);
   const [evidenceIds, setEvidenceIds] = useState<string[] | null>(null);
   const [stage, setStage] = useState({ width: 0, height: 0 });
-  const [busy, setBusy] = useState(false);
   const [streaming, setStreaming] = useState(false);
+  const [voice, setVoice] = useState<VoiceState>("idle");
 
   const sessionId = useRef<string | null>(null);
   if (!sessionId.current) sessionId.current = newSessionId();
   const cameraReady = useRef(false);
   const uploading = useRef(false);
   const frameSize = useRef({ width: 1, height: 1 });
+
+  const recorder = useAudioRecorder(VOICE_RECORDING);
+  const recorderState = useAudioRecorderState(recorder, 100);
+  const handsFree = useRef(false);
+  const listeningRef = useRef(false);
+  const silenceSince = useRef<number | null>(null);
+  const misses = useRef(0);
+  const relistenTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const finishRef = useRef<() => void>(() => {});
+  const listenRef = useRef<() => void>(() => {});
 
   // Keep the camera live. Frames are pushed to the backend; only an observe tool
   // call will ever write one to disk or the graph.
@@ -38,6 +86,7 @@ export default function App() {
       uploading.current = true;
       try {
         const photo = await camera.current.takePictureAsync({ quality: 0.85 });
+        if (!photo) return;
         frameSize.current = { width: photo.width || 1, height: photo.height || 1 };
         await sendFrame(url, sessionId.current!, photo.uri);
         setStreaming(true);
@@ -62,13 +111,17 @@ export default function App() {
 
   // CameraView uses resizeMode="contain", so normalised boxes map onto the live
   // frame with a simple letterbox offset instead of a crop.
+  function percent(value: number): DimensionValue {
+    return `${value}%` as DimensionValue;
+  }
+
   function boxStyle(d: DetectedObject) {
     if (!stage.width || !stage.height) {
       return {
-        left: `${d.box.x * 100}%`,
-        top: `${d.box.y * 100}%`,
-        width: `${d.box.w * 100}%`,
-        height: `${d.box.h * 100}%`,
+        left: percent(d.box.x * 100),
+        top: percent(d.box.y * 100),
+        width: percent(d.box.w * 100),
+        height: percent(d.box.h * 100),
       };
     }
     const { width: frameWidth, height: frameHeight } = frameSize.current;
@@ -89,27 +142,203 @@ export default function App() {
     ? detections.filter((d) => evidenceIds.includes(d.id))
     : detections;
 
-  async function send() {
-    if (busy) return;
-    setBusy(true);
-    setEvidenceIds(null);
+  function clearRelisten() {
+    if (relistenTimer.current) {
+      clearTimeout(relistenTimer.current);
+      relistenTimer.current = null;
+    }
+  }
+
+  async function startListening() {
+    if (listeningRef.current) return;
     try {
-      // No capture on Send: Luma uses the newest frame already streaming in.
-      const result = await turn(url, message.trim() || "what do you see?", sessionId.current!);
+      const mic = await requestRecordingPermissionsAsync();
+      if (!mic.granted) {
+        listeningRef.current = false;
+        handsFree.current = false;
+        setVoice("idle");
+        const text = "Luma needs microphone access for voice.";
+        setAnswer(text);
+        Speech.speak(text, { language: "en" });
+        return;
+      }
+      await setAudioModeAsync({
+        allowsRecording: true,
+        playsInSilentMode: true,
+        shouldPlayInBackground: false,
+      });
+      await Speech.stop();
+      await recorder.prepareToRecordAsync();
+      recorder.record();
+      listeningRef.current = true;
+      silenceSince.current = null;
+      setTranscript("");
+      setVoice("listening");
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+      AccessibilityInfo.announceForAccessibility("Listening. Tap to finish.");
+    } catch (error) {
+      listeningRef.current = false;
+      handsFree.current = false;
+      setVoice("idle");
+      const text = `Couldn't start the microphone. ${String(error)}`;
+      setAnswer(text);
+      Speech.speak(text, { language: "en" });
+    }
+  }
+
+  async function finishRecording() {
+    if (!listeningRef.current) return;
+    listeningRef.current = false;
+    if (!recorder.isRecording) return;
+    clearRelisten();
+    setVoice("thinking");
+    try {
+      await recorder.stop();
+      const uri = recorder.uri;
+      if (!uri) throw new Error("No recording was captured.");
+      await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true });
+      const result = await voiceTurn(url, uri, sessionId.current!);
+      const heard = (result.transcript || "").trim();
+      const missed = heard === "";
+      misses.current = missed ? misses.current + 1 : 0;
+
+      // Silence (or Luma's own echo) is not a question. Do not answer it or
+      // say "I didn't catch that" into an empty room: just listen again. After
+      // two silent clips stop and wait for a tap.
+      if (result.silent) {
+        setTranscript("");
+        setAnswer("");
+        setDetections([]);
+        setEvidenceIds([]);
+        if (misses.current >= 2) {
+          misses.current = 0;
+          handsFree.current = false;
+          setVoice("idle");
+          return;
+        }
+        setVoice("idle");
+        clearRelisten();
+        relistenTimer.current = setTimeout(() => listenRef.current(), RELISTEN_DELAY_MS);
+        return;
+      }
+
+      setTranscript(result.transcript);
       setAnswer(result.answer);
       setDetections(result.detections || []);
       setEvidenceIds(result.evidence_ids ?? []);
-      await Speech.speak(result.answer, { language: "en" });
+      setVoice("speaking");
+      Speech.speak(result.answer, {
+        language: "en",
+        onDone: () => {
+          if (!handsFree.current) {
+            setVoice("idle");
+            return;
+          }
+          clearRelisten();
+          relistenTimer.current = setTimeout(() => listenRef.current(), RELISTEN_DELAY_MS);
+        },
+        onStopped: () => setVoice("idle"),
+        onError: () => setVoice("idle"),
+      });
     } catch (error) {
-      const text = `Couldn't reach Luma. ${String(error)}`;
+      const text = error instanceof Error ? error.message : String(error);
+      const missed = text.toLowerCase().includes("didn't catch");
+      misses.current = missed ? misses.current + 1 : 0;
+      await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true });
+
+      // In hands-free mode one miss is normal (a cough, a pause). Two in a row
+      // stops the loop and asks for a tap, so Luma never records indefinitely.
+      if (missed && handsFree.current && misses.current < 2) {
+        setAnswer(text);
+        setVoice("speaking");
+        Speech.speak(text, {
+          language: "en",
+          onDone: () => {
+            clearRelisten();
+            relistenTimer.current = setTimeout(() => listenRef.current(), RELISTEN_DELAY_MS);
+          },
+        });
+        return;
+      }
+
+      handsFree.current = false;
+      setVoice("idle");
       setAnswer(text);
-      setDetections([]);
-      setEvidenceIds([]);
-      await Speech.speak(text);
-    } finally {
-      setBusy(false);
+      Speech.speak(text, { language: "en" });
     }
   }
+
+  function onTalk() {
+    if (voice === "listening") {
+      handsFree.current = false;
+      clearRelisten();
+      void finishRecording();
+      return;
+    }
+    if (voice === "speaking") {
+      handsFree.current = false;
+      clearRelisten();
+      void Speech.stop();
+      setVoice("idle");
+      return;
+    }
+    if (voice === "thinking") return;
+    handsFree.current = true;
+    misses.current = 0;
+    void startListening();
+  }
+
+  finishRef.current = () => { void finishRecording(); };
+  listenRef.current = () => { void startListening(); };
+
+  // End the clip on silence, or at the hard cap.
+  useEffect(() => {
+    if (!listeningRef.current || voice !== "listening" || !recorderState.isRecording) return;
+    if (recorderState.durationMillis >= MAX_RECORDING_MS) {
+      finishRef.current();
+      return;
+    }
+    if (recorderState.durationMillis < MIN_SPEECH_MS) return;
+
+    const level = recorderState.metering ?? 0;
+    if (level > SILENCE_DB) {
+      silenceSince.current = null;
+      return;
+    }
+    const now = Date.now();
+    if (silenceSince.current === null) {
+      silenceSince.current = now;
+      return;
+    }
+    if (now - silenceSince.current >= SILENCE_MS) {
+      silenceSince.current = null;
+      finishRef.current();
+    }
+  }, [voice, recorderState.isRecording, recorderState.durationMillis, recorderState.metering]);
+
+  // Leaving the app must never leave the microphone open.
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (next) => {
+      if (next === "active") return;
+      listeningRef.current = false;
+      handsFree.current = false;
+      clearRelisten();
+      void Speech.stop();
+      if (recorder.isRecording) void recorder.stop();
+      setVoice("idle");
+    });
+    return () => subscription.remove();
+  }, [recorder]);
+
+  useEffect(() => {
+    return () => {
+      if (relistenTimer.current) clearTimeout(relistenTimer.current);
+      listeningRef.current = false;
+      handsFree.current = false;
+      void Speech.stop();
+      if (recorder.isRecording) void recorder.stop();
+    };
+  }, [recorder]);
 
   function onStageLayout(event: LayoutChangeEvent) {
     const { width, height } = event.nativeEvent.layout;
@@ -117,25 +346,40 @@ export default function App() {
   }
 
   if (!permission) return <View style={styles.center} />;
-  if (!permission.granted) {
-    return (
-      <View style={styles.center}>
-        <Text style={styles.text}>Luma needs camera access to see for you.</Text>
-        <Button title="Allow camera" onPress={requestPermission} />
-      </View>
-    );
-  }
+
+  const cameraGranted = permission.granted;
+
+  const talkLabel =
+    voice === "listening" ? "Finish and ask"
+    : voice === "speaking" ? "Stop speaking"
+    : voice === "thinking" ? "Thinking…"
+    : "Talk to Luma";
+
+  const voiceStatus =
+    voice === "listening" ? "Listening — speak now, then pause. Tap to finish."
+    : voice === "thinking" ? "Thinking…"
+    : voice === "speaking" ? "Speaking — tap to stop."
+    : "";
+
+  const talkDisabled = voice === "thinking";
 
   return (
     <View style={styles.container}>
       <View style={styles.cameraWrap} onLayout={onStageLayout}>
-        <CameraView
-          ref={camera}
-          style={styles.camera}
-          facing="back"
-          resizeMode="contain"
-          onCameraReady={() => { cameraReady.current = true; }}
-        />
+        {cameraGranted ? (
+          <CameraView
+            ref={camera}
+            style={styles.camera}
+            facing="back"
+            {...({ resizeMode: "contain" } as object)}
+            onCameraReady={() => { cameraReady.current = true; }}
+          />
+        ) : (
+          <View style={styles.cameraOff}>
+            <Text style={styles.cameraOffText}>Camera is off. Voice still works.</Text>
+            <Button title="Enable camera" onPress={requestPermission} color="#00e5ff" />
+          </View>
+        )}
         <View style={styles.overlay} pointerEvents="none">
           {visible.map((d) => (
             <View key={d.id} style={[styles.box, boxStyle(d)]}>
@@ -148,8 +392,29 @@ export default function App() {
       </View>
       <View style={styles.panel}>
         <Text style={styles.status}>
-          {streaming ? "● Live — Luma is watching" : "○ Connecting to camera…"}
+          {!cameraGranted
+            ? "○ Camera off — voice still works"
+            : streaming ? "● Live — Luma is watching" : "○ Connecting to camera…"}
         </Text>
+        <Text style={styles.voiceStatus} accessibilityLiveRegion="polite">
+          {voiceStatus}
+        </Text>
+        <Pressable
+          onPress={onTalk}
+          disabled={talkDisabled}
+          accessibilityRole="button"
+          accessibilityLabel={talkLabel}
+          accessibilityHint="Records one question. Pause to send, or tap again to finish."
+          accessibilityState={{ disabled: talkDisabled, busy: voice !== "idle" }}
+          style={({ pressed }) => [
+            styles.talk,
+            voice === "listening" && styles.talkLive,
+            talkDisabled && styles.talkDisabled,
+            pressed && styles.talkPressed,
+          ]}
+        >
+          <Text style={styles.talkText}>{talkLabel}</Text>
+        </Pressable>
         <TextInput
           style={styles.input}
           value={url}
@@ -159,14 +424,7 @@ export default function App() {
           placeholder="Luma server URL"
           placeholderTextColor="#777"
         />
-        <TextInput
-          style={styles.input}
-          value={message}
-          onChangeText={setMessage}
-          placeholder="Ask Luma…"
-          placeholderTextColor="#777"
-        />
-        <Button title={busy ? "Working…" : "Send"} onPress={send} disabled={busy} />
+        {transcript ? <Text style={styles.heard}>You said: {transcript}</Text> : null}
         <Text style={styles.answer} accessibilityLiveRegion="polite">
           {answer}
         </Text>
@@ -179,6 +437,11 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: "#000" },
   cameraWrap: { flex: 1, position: "relative", backgroundColor: "#000" },
   camera: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0 },
+  cameraOff: {
+    position: "absolute", top: 0, left: 0, right: 0, bottom: 0,
+    alignItems: "center", justifyContent: "center", gap: 12, padding: 24,
+  },
+  cameraOffText: { color: "#9aa4b2", fontSize: 16, textAlign: "center" },
   overlay: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0 },
   box: { position: "absolute", borderWidth: 2, borderColor: "#00e5ff" },
   label: {
@@ -187,6 +450,19 @@ const styles = StyleSheet.create({
   },
   panel: { padding: 16, gap: 10, backgroundColor: "#111" },
   status: { color: "#00e5ff", fontSize: 13 },
+  voiceStatus: { color: "#b8f5ff", fontSize: 14, minHeight: 18 },
+  talk: {
+    minHeight: 64,
+    borderRadius: 12,
+    backgroundColor: "#00e5ff",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 16,
+  },
+  talkLive: { backgroundColor: "#ff4d6d" },
+  talkDisabled: { backgroundColor: "#2a6f7a" },
+  talkPressed: { opacity: 0.8 },
+  talkText: { color: "#001018", fontSize: 22, fontWeight: "700" },
   input: {
     borderWidth: 1,
     borderColor: "#444",
@@ -194,6 +470,7 @@ const styles = StyleSheet.create({
     padding: 10,
     color: "#fff",
   },
+  heard: { color: "#9ad", fontSize: 15 },
   answer: { color: "#fff", fontSize: 18, minHeight: 60 },
   center: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24, gap: 16 },
   text: { color: "#fff", fontSize: 18, textAlign: "center" },

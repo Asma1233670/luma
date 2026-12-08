@@ -51,8 +51,8 @@ def main() -> None:
     if sys.argv[1:] == ["prune"]:
         prune_command()
         return
-    if not os.getenv("OPENAI_API_KEY"):
-        sys.exit("Set OPENAI_API_KEY first (e.g. export OPENAI_API_KEY=...) or put it in .env.")
+    if not (os.getenv("NVIDIA_API_KEY")):
+        sys.exit("Set NVIDIA_API_KEY first (e.g. export NVIDIA_API_KEY=...) or put it in .env.")
     db = LumaDB(settings.db_path)
     try:
         bootstrap(db, settings.embed_dims)

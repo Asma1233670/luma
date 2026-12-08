@@ -1,26 +1,44 @@
 # Luma
 
-A personal assistant for blind and low-vision users. Audio-first, with live
+A personal assistant for visually impaired users. Audio-first, with live
 visual understanding.
 
 ## Current state
 
 - **Memory / agent**: terminal chat, graph memory in Relate, tools for people,
-  sightings, appointments, reminders and fuzzy read-only lookup.
+  sightings, appointments, reminders and fuzzy read-only lookup. One agent and
+  one complete instruction set handle every turn. Luma speaks like a warm
+  companion — expressive, natural and conversational — while staying precise
+  and honest about what it sees and remembers.
 - **Visual perception**: a one-frame HTTP API, YOLO11-small object detection
   with normalized boxes, simple spatial relations, raw frame storage and graph
-  evidence. An Expo mobile client captures and uploads frames.
+  evidence. An Expo mobile client captures and uploads frames. The camera is
+  optional: voice and memory work without it, and a visual question without a
+  frame is answered honestly with “I can't see right now.”
 - **Visual analysis**: the shared model probes whether it accepts images, then
   answers about the frame in plain spoken sentences. The agent chooses between
   answer-only `observe` (older `look`/`find_object`/`describe_view` names still
   work) and `remember_observation` via `POST /agent/turn`; if the model is
   unavailable, answers fall back to the detector's words.
-- **Live frame stream + one conversational turn**: the client keeps the camera
-  live and pushes frames to `/agent/frame` (~2 fps). A message goes to
-  `/agent/turn` with a session id, and Luma uses the newest frame only if it
+- **Live frame stream + conversational turns**: the client keeps the camera
+  live and pushes frames to `/agent/frame` (~2 fps). A spoken turn goes to
+  `/agent/voice` with a session id, and Luma uses the newest frame only if it
   decides to observe. Observing never writes: a plain "what is this?" leaves no
-  frame, image or memory behind. `/agent/turn` also accepts an explicitly
-  uploaded image.
+  frame, image or memory behind. `/agent/turn` still accepts typed text and an
+  explicitly uploaded image for the browser dev page and scripts.
+- **Spoken turns are the mobile input**: the **Talk** button records one short
+  clip and posts it to `/agent/voice`. The omni model hears the audio directly —
+  there is no separate speech-to-text model. It first calls `note_utterance` to
+  capture the exact words, then answers normally. The phone's m4a/WebM is
+  converted to 16 kHz mono WAV in memory with FFmpeg. The clip stays in RAM and
+  is never written to disk or the graph; only the transcript joins the session
+  history. The previous voice answer is not replayed on the next turn, so a live
+  question always calls `observe` again instead of copying a stale answer.
+  Replies are plain spoken text: a sanitizer strips any markdown the model emits
+  before text-to-speech, so asterisks and bullets are never read aloud.
+  Silence never reaches the model (it would invent the previous question), and
+  a microphone echo of Luma's own answer is ignored rather than answered.
+  Expo Go is enough: no native dev build and no extra key.
 - **Vision memory**: when the agent decides a fact is worth keeping,
   `remember_observation` writes a `Sighting` with place, time and `EVIDENCE`
   back to the image. Uncertain guesses become one short spoken question instead
@@ -34,7 +52,7 @@ visual understanding.
   or seeded demo copy.
 - **On-demand OCR**: local RapidOCR extracts grounded text when a turn needs to read words or save a text-based fact. Answer-only reads leave no graph writes.
 - **Saved identities (people and pets)**: the agent enrols a person or pet only when the user explicitly introduces one with a name, e.g. “this is my sister Sarah” or “this is my cat Miso”. Matching is local — OpenCV YuNet/SFace for faces and CLIP reference-image similarity for cats and dogs — with no cloud face API. A saved name is spoken plainly at 0.85 or above, hedged between 0.75 and 0.85, and below 0.75 the agent asks one short question. Strangers are never named.
-- **Not yet**: audio input, weather/calendar/web tools.
+- **Not yet**: wake word, weather/calendar/web tools.
 
 ## Run the graph viewer
 
@@ -67,17 +85,22 @@ For the camera, agent and mobile API:
 
 ```bash
 python -m venv .venv && .venv/bin/pip install -r requirements.txt
-cp .env.example .env   # then fill in OPENAI_API_KEY
+cp .env.example .env   # then add NVIDIA_API_KEY
 uvicorn backend.app.main:app --reload --host 0.0.0.0
 ```
 
 Check it: `curl http://localhost:8000/vision/health`
 
-Open `http://localhost:8000/vision/dev` to test with your laptop webcam. The
-camera stays live and pushes frames in the background; type a message and press
-**Send** to let the agent decide whether to see or remember. Only boxes the
+Open `http://localhost:8000/` to use the whole experience on a computer
+(`/vision/dev` still works as an alias). The camera stays live and pushes frames in the background; the same
+**Talk** flow as the phone records one question, posts it to `/agent/voice`, and
+speaks the answer. It then listens again automatically, and only boxes the
 vision model confirmed are drawn; unconfirmed detector guesses stay hidden and
-boxes fade after a few seconds on the moving scene.
+boxes fade after a few seconds on the moving scene. A small **Type instead
+(debug)** section keeps `/agent/turn` available for scripts.
+
+The same page is the desktop reviewers' path: camera and microphone work on
+`localhost` because browsers require a secure context.
 
 The full app serves the same single viewer at `/viz/` on the same port 8000.
 `view_graph.sh` is still there when you only want the graph.
@@ -95,8 +118,8 @@ is fully offline on CPU.
 
 ### Cloud vision
 
-Frames are analyzed with the same `BASE_URL`, `OPENAI_API_KEY` and `MODEL` as
-text turns — there is no separate vision model. Check whether your model accepts
+Frames are analyzed with the same `BASE_URL`, `NVIDIA_API_KEY` and `MODEL` as
+spoken turns — there is no separate vision model. Check whether your model accepts
 images with:
 
 ```bash
@@ -178,30 +201,60 @@ from it. The response contains `answer`,
 (which tools it chose). Frames older than `LUMA_STREAM_TTL_SECONDS` (default 3)
 are treated as "I can't see right now".
 
+Send a spoken turn instead of typed text:
+
+```bash
+curl -F 'session_id=demo' -F 'audio=@question.m4a' \
+  http://localhost:8000/agent/voice
+```
+
+Any `.m4a`, `.mp3`, `.wav` or `.webm` clip up to 6 MB is accepted. The model
+hears the clip directly, so there is no transcription step or transcription
+model. It calls `note_utterance` to capture the exact words and the response
+adds `transcript` to the usual turn fields. Transcription is English-only for
+now. The clip is held in memory, never written to `data/`, and only the
+transcript enters the session history. Audio is converted to WAV with the
+FFmpeg binary bundled by `imageio-ffmpeg`; nothing needs to be installed
+system-wide.
+
+## Run it on a computer
+
+Open `http://localhost:8000/`. It uses the laptop camera and
+microphone through the same `/agent/frame` + `/agent/voice` path as the phone,
+speaks answers, and listens again automatically. This is the quickest way to try
+the whole experience and the path reviewers can use locally.
+
 ## Run the mobile app
 
-See [`mobile/README.md`](mobile/README.md).
+See [`mobile/README.md`](mobile/README.md) for Expo Go setup, the LAN URL, and
+the one-time Windows/WSL port-forward commands needed to reach the backend from
+a phone.
 
 ## Disclosure
 
-Product capabilities: spoken answers about a live camera view, read-only graph
-memory lookup, explicit fact capture with evidence, agent-decided local
-recognition of people and pets the user introduced, and a browser graph explorer.
+Product capabilities: spoken questions and spoken answers about a live camera
+view, read-only graph memory lookup, explicit fact capture with evidence,
+agent-decided local recognition of people and pets the user introduced, and a
+browser graph explorer.
 
 Third-party tools and assets: Relate and Relate WASM (Apache-2.0), vis-network
 (MIT), YOLO11-small via ONNX Runtime, OpenCV Zoo YuNet/SFace and a quantized CLIP
-vision model, Expo/React Native, FastAPI, Vite and the OpenAI Agents SDK. The
+vision model, Expo/React Native, FastAPI, Vite and the OpenAI Agents SDK (agent
+runtime only; the model provider is NVIDIA). The
 bundled `yolo11s.onnx` is downloaded at runtime from Ultralytics' published
 release by the detector helper, not committed here. Identity models are also
 downloaded at runtime into `backend/data/models/`, not committed.
 
-AI use: a single configurable chat/completions-compatible model handles both
-text turns and image understanding through the same `BASE_URL`,
-`OPENAI_API_KEY` and `MODEL`. It chooses tools, phrases short answers and
-supplies confidence; Luma enforces the confidence thresholds and all graph
-writes in Python. Face and pet matching is deterministic and local: the shared
-model receives only saved-name candidates for a frame, never biometric vectors
-or reference crops. No API keys are committed — judges supply their own.
+AI use: a single configurable chat/completions-compatible omni model handles
+spoken turns and image understanding through the same `BASE_URL`,
+`NVIDIA_API_KEY` and `MODEL`. The model hears each spoken
+clip directly; there is no separate speech-to-text step. The clip is held in RAM
+and discarded, and only its transcript is kept. The model chooses tools, phrases
+short answers and supplies confidence; Luma enforces the confidence thresholds
+and all graph writes in Python. Face and pet matching is deterministic and
+local: the shared model receives only saved-name candidates for a frame, never
+biometric vectors or reference crops. No API keys are committed — judges supply
+their own.
 
 Privacy: face embeddings, pet reference embeddings and reference crops stay on
 the device. Raw camera frames expire; saved identity references remain until the

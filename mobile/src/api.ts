@@ -97,3 +97,55 @@ export async function turn(baseUrl: string, message: string, sessionId?: string)
 
 /** Old name kept for callers that still import it. */
 export const ask = turn;
+
+export type VoiceTurnResult = TurnResult & {
+  transcript: string;
+  /** True for silence or Luma's own echo: listen again instead of answering. */
+  silent?: boolean;
+};
+
+function audioName(uri: string): string {
+  const name = uri.split("/").pop() || "clip.m4a";
+  return name.includes(".") ? name : `${name}.m4a`;
+}
+
+function audioType(uri: string): string {
+  const extension = audioName(uri).split(".").pop()?.toLowerCase();
+  switch (extension) {
+    case "mp3": return "audio/mpeg";
+    case "wav": return "audio/wav";
+    case "webm": return "audio/webm";
+    default: return "audio/mp4";
+  }
+}
+
+/** One spoken turn: upload a short clip; the omni model hears it and answers. */
+export async function voiceTurn(
+  baseUrl: string,
+  audioUri: string,
+  sessionId?: string,
+): Promise<VoiceTurnResult> {
+  const body = new FormData();
+  body.append("audio", {
+    uri: audioUri,
+    name: audioName(audioUri),
+    type: audioType(audioUri),
+  } as unknown as Blob);
+  if (sessionId) {
+    body.append("session_id", sessionId);
+  }
+
+  const endpoint = `${baseUrl.replace(/\/+$/, "")}/agent/voice`;
+  const response = await fetch(endpoint, { method: "POST", body });
+  if (!response.ok) {
+    let detail = `Luma returned ${response.status}`;
+    try {
+      const payload = (await response.json()) as { detail?: string };
+      if (payload?.detail) detail = payload.detail;
+    } catch {
+      // keep the status when the body is not JSON
+    }
+    throw new Error(detail);
+  }
+  return (await response.json()) as VoiceTurnResult;
+}

@@ -19,7 +19,7 @@ from openai import AsyncOpenAI
 from PIL import Image
 
 from backend.app.config import settings
-from backend.app.llm import model_client
+from backend.app.llm import model_client, model_extra_body
 from backend.app.vision.models import DetectedObject, Frame, SceneAnalysis, TextObservation
 
 log = logging.getLogger(__name__)
@@ -77,13 +77,19 @@ class UnderstandingUnavailable(Exception):
 
 
 async def _close_client(client: AsyncOpenAI) -> None:
-    """Release a per-operation client before its worker event loop disappears."""
-    closer = getattr(client, "aclose", None)
-    if closer is not None:
-        try:
-            await closer()
-        except Exception:  # a dead loop during shutdown is not worth failing a turn
-            pass
+    """Release a per-operation client before its worker event loop disappears.
+
+    The model client exposes ``close()`` (it wraps the HTTP client's ``aclose()``).
+    Looking only for ``aclose`` silently left every per-call client open, and
+    its garbage collector then tried to close it on a loop that was already gone.
+    """
+    closer = getattr(client, "close", None) or getattr(client, "aclose", None)
+    if closer is None:
+        return
+    try:
+        await closer()
+    except Exception:  # a dead loop during shutdown is not worth failing a turn
+        pass
 
 
 def _mime(image: bytes) -> str:
@@ -115,7 +121,7 @@ def _prompt(frame: Frame, detections: list[DetectedObject],
     ) or "none"
     question = frame.question or "Describe the scene briefly."
     return (
-        "You are Luma's eyes, helping a blind or low-vision person. Look at the image and answer "
+        "You are Luma's eyes, helping a visually impaired person. Look at the image and answer "
         "the question in spoken sentences: plain words, no markdown, no lists.\n"
         f"Question: {question}\n"
         f"A local detector found these objects (use them as hints, never invent objects that are "
@@ -221,7 +227,7 @@ def _evidence_ids(analysis: SceneAnalysis, detections: list[DetectedObject]) -> 
 
 
 class ModelUnderstanding:
-    """FrameUnderstanding backed by the shared OpenAI-compatible model."""
+    """FrameUnderstanding backed by the shared NVIDIA model."""
 
     def __init__(self, client: AsyncOpenAI | None = None, model: str | None = None) -> None:
         self._client = client  # injected fakes are shared; real clients are per call
@@ -246,6 +252,7 @@ class ModelUnderstanding:
                     {"type": "image_url", "image_url": {
                         "url": f"data:image/png;base64,{_PROBE_PNG}", "detail": "low"}},
                 ]}],
+                extra_body=model_extra_body(),
             )
             self._supported = True
         except Exception as exc:  # proxy/model without image support, bad key, offline, ...
@@ -271,9 +278,12 @@ class ModelUnderstanding:
         try:
             response = await client.chat.completions.create(
                 model=self.model, messages=messages, response_format={"type": "json_object"},
+                extra_body=model_extra_body(),
             )
         except Exception:  # some proxies reject response_format
-            response = await client.chat.completions.create(model=self.model, messages=messages)
+            response = await client.chat.completions.create(
+                model=self.model, messages=messages, extra_body=model_extra_body(),
+            )
         finally:
             await _close_client(client)
         analysis = SceneAnalysis.model_validate(_normalise(_extract(response.choices[0].message.content)))

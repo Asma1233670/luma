@@ -65,9 +65,14 @@ class Settings:
     timezone: str = field(default_factory=detect_timezone)
 
     # One model client serves both conversation turns and frame analysis.
-    api_key: str = os.getenv("OPENAI_API_KEY", "")
-    base_url: str = os.getenv("BASE_URL", "https://promptix.tn/api/v1")
-    model: str = os.getenv("MODEL", "")
+    # The omni model hears voice directly, so there is no separate transcription model.
+    api_key: str = os.getenv("NVIDIA_API_KEY")
+    base_url: str = os.getenv("BASE_URL", "https://integrate.api.nvidia.com/v1")
+    model: str = os.getenv("MODEL", "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning")
+    # Thinking is off by default: it is much faster and picks tools more reliably.
+    enable_thinking: bool = os.getenv("LUMA_ENABLE_THINKING", "").strip().lower() in {
+        "1", "true", "yes", "on"
+    }
     db_path: str = os.getenv("LUMA_DB_PATH", "data/luma.relate")
     # Changing these means recreating the vector indexes; bootstrap handles that.
     embed_dims: dict[str, int] = field(default_factory=_embed_dims)

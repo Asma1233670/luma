@@ -1,4 +1,4 @@
-"""End-to-end wiring of the Luma agent with a scripted fake model (no OpenAI key or network needed).
+"""End-to-end wiring of the Luma agent with a scripted fake model (no API key or network needed).
 
 Verifies the parts that unit tests on tools can't: the SDK Runner injects LumaContext into tools,
 tool results reach the model as JSON, the dynamic instructions carry the time, and tools run from

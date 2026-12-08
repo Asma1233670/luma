@@ -1,4 +1,4 @@
-"""Frame understanding with a fake OpenAI-compatible client: no API key needed."""
+"""Frame understanding with a fake model client: no API key needed."""
 import asyncio
 import base64
 import io

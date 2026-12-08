@@ -11,7 +11,9 @@
   },
   "dependencies": {
     "expo": "~53.0.0",
+    "expo-audio": "~0.4.9",
     "expo-camera": "~16.0.0",
+    "expo-haptics": "~14.1.4",
     "expo-speech": "~14.0.0",
     "react": "19.0.0",
     "react-native": "0.79.0"

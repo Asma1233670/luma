@@ -49,3 +49,10 @@ class LumaContext:
     evidence_ids: list[str] = field(default_factory=list)
     # Tool names used in this turn, so the client can see observe/memory/both.
     actions: list[str] = field(default_factory=list)
+    # Exact words from the latest spoken turn, captured by note_utterance.
+    # The audio itself is never kept in conversation history.
+    spoken_transcript: str | None = None
+    # Luma's previous answer, so a microphone that picked up Luma's own voice
+    # is recognised as an echo instead of a new request.
+    last_answer: str | None = None
+    echo_detected: bool = False
