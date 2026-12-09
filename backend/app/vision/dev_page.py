@@ -112,6 +112,9 @@ let maxTimer = null;
 let silenceTimer = null;
 let finishSpeak = null;
 let stopAfterSpeech = false;
+let audioEl = null;
+let systemVoice = null;
+let speakEpoch = 0;
 
 navigator.mediaDevices.getUserMedia({
   video: { facingMode: { ideal: 'environment' } }, audio: false
@@ -131,6 +134,75 @@ function setTalk(label, live, disabled) {
   talk.classList.toggle('live', live);
   talk.setAttribute('aria-pressed', live ? 'true' : 'false');
   talk.disabled = disabled;
+}
+
+// The system voice is only the fallback now, but it should still be the best
+// one the browser has. Chrome fills the voice list asynchronously, so listen for
+// changes as well as reading it once.
+function pickSystemVoice() {
+  if (!('speechSynthesis' in window)) return null;
+  const voices = speechSynthesis.getVoices() || [];
+  const preferred = [
+    /Microsoft (Aria|Jenny|Guy|Sonia|Libby)[^)]*Natural/i,
+    /Google US English/i,
+    /Google UK English Female/i,
+    /Samantha/i,
+  ];
+  for (const pattern of preferred) {
+    const found = voices.find(voice => pattern.test(voice.name || ''));
+    if (found) return found;
+  }
+  return voices.find(voice => /^en/i.test(voice.lang || '')) || null;
+}
+
+function stopAudio() {
+  if (!audioEl) return;
+  const el = audioEl;
+  audioEl = null;
+  el.onended = null;
+  el.onerror = null;
+  try { el.pause(); el.currentTime = 0; } catch (err) { /* not playing */ }
+  el.removeAttribute('src');
+  try { el.load(); } catch (err) { /* old browser */ }
+}
+
+function stopSpeech() {
+  speakEpoch += 1;
+  if ('speechSynthesis' in window) speechSynthesis.cancel();
+  stopAudio();
+}
+
+function playAudio(url, done) {
+  return new Promise((resolve, reject) => {
+    const el = new Audio(url);
+    audioEl = el;
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      if (audioEl === el) audioEl = null;
+      if (done) done();
+      resolve();
+    };
+    el.onended = () => setTimeout(finish, 250);
+    el.onerror = () => {
+      if (settled) return;
+      settled = true;
+      if (audioEl === el) audioEl = null;
+      reject(new Error('could not play the answer'));
+    };
+    el.play().catch(err => {
+      if (settled) return;
+      settled = true;
+      if (audioEl === el) audioEl = null;
+      reject(err);
+    });
+  });
+}
+
+if ('speechSynthesis' in window) {
+  systemVoice = pickSystemVoice();
+  speechSynthesis.onvoiceschanged = () => { systemVoice = pickSystemVoice(); };
 }
 
 async function ensureMic() {
@@ -185,7 +257,7 @@ function extensionFor(mime) {
 
 async function startListening() {
   if (mode !== 'idle') return;
-  if ('speechSynthesis' in window) speechSynthesis.cancel();
+  stopSpeech();
   stopAfterSpeech = false;
   try {
     await ensureMic();
@@ -349,18 +421,53 @@ async function sendClip(blob, mime) {
   }
 }
 
-function speak(text, done) {
+// Server speech is the warm, consistent voice. The browser's system voice is
+// the fallback when the local model is missing or a clip cannot be played.
+async function speak(text, done) {
+  if (!text || !text.trim()) {
+    if (done) done();
+    return;
+  }
+  const myEpoch = speakEpoch;
+  try {
+    const response = await fetch('/agent/tts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text }),
+    });
+    if (!response.ok) throw new Error('speech ' + response.status);
+    const data = await response.json();
+    if (!data.url) throw new Error('no speech url');
+    if (myEpoch !== speakEpoch) return;  // stopped while the clip was loading
+    await playAudio(data.url, done);
+  } catch (err) {
+    if (myEpoch !== speakEpoch) return;
+    speakSystem(text, done);
+  }
+}
+
+function speakSystem(text, done) {
   if (!('speechSynthesis' in window) || !text.trim()) {
     if (done) done();
     return;
   }
   speechSynthesis.cancel();
   const utterance = new SpeechSynthesisUtterance(text);
-  utterance.rate = 1;
+  const voice = systemVoice || pickSystemVoice();
+  if (voice) {
+    utterance.voice = voice;
+    utterance.lang = voice.lang || 'en-US';
+  } else {
+    utterance.lang = 'en-US';
+  }
+  utterance.rate = 0.98;
+  utterance.pitch = 1.02;
   let settled = false;
+  const myEpoch = speakEpoch;
   const startedAt = Date.now();
   const finish = () => {
     if (settled) return;
+    if (myEpoch !== speakEpoch) return;  // a newer turn owns the interface
     settled = true;
     finishSpeak = null;
     if (done) done();
@@ -395,7 +502,7 @@ talk.addEventListener('click', () => {
   }
   if (mode === 'speaking') {
     stopAfterSpeech = true;
-    if ('speechSynthesis' in window) speechSynthesis.cancel();
+    stopSpeech();
     mode = 'idle';
     setTalk('Talk', false, false);
     status.textContent = 'Stopped. Tap Talk to ask.';
@@ -404,7 +511,7 @@ talk.addEventListener('click', () => {
   if (mode === 'thinking') return;
   misses = 0;
   stopAfterSpeech = false;
-  if ('speechSynthesis' in window) speechSynthesis.cancel();
+  stopSpeech();
   startListening();
 });
 
@@ -414,7 +521,7 @@ document.addEventListener('visibilitychange', () => {
 
 window.addEventListener('pagehide', () => {
   if (micStream) micStream.getTracks().forEach(track => track.stop());
-  if ('speechSynthesis' in window) speechSynthesis.cancel();
+  stopSpeech();
 });
 
 async function capture() {

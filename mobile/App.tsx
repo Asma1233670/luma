@@ -16,10 +16,12 @@ import * as Speech from "expo-speech";
 import * as Haptics from "expo-haptics";
 import {
   RecordingPresets,
+  createAudioPlayer,
   requestRecordingPermissionsAsync,
   setAudioModeAsync,
   useAudioRecorder,
   useAudioRecorderState,
+  type AudioPlayer,
 } from "expo-audio";
 import { DEFAULT_URL, sendFrame, voiceTurn, type DetectedObject } from "./src/api";
 
@@ -75,6 +77,31 @@ export default function App() {
   const relistenTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const finishRef = useRef<() => void>(() => {});
   const listenRef = useRef<() => void>(() => {});
+  // Server speech: the same warm voice as the browser. The system voice is the
+  // fallback when the clip cannot be loaded or played.
+  const answerPlayer = useRef<AudioPlayer | null>(null);
+  const answerSubscription = useRef<{ remove: () => void } | null>(null);
+  const answerEpoch = useRef(0);
+  const answerTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const systemVoice = useRef<string | null>(null);
+
+  // The system voice is only the fallback, but prefer the best English one.
+  useEffect(() => {
+    let active = true;
+    void Speech.getAvailableVoicesAsync()
+      .then((voices) => {
+        if (!active) return;
+        const english = voices.filter((voice) => voice.language.toLowerCase().startsWith("en"));
+        const best = english.find((voice) => voice.quality === "Enhanced")
+          ?? english.find((voice) => /google/i.test(voice.name))
+          ?? english[0];
+        systemVoice.current = best?.identifier ?? null;
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Keep the camera live. Frames are pushed to the backend; only an observe tool
   // call will ever write one to disk or the graph.
@@ -149,6 +176,74 @@ export default function App() {
     }
   }
 
+  function speakSystem(text: string, onDone?: () => void) {
+    Speech.speak(text, {
+      language: "en",
+      voice: systemVoice.current ?? undefined,
+      rate: 0.98,
+      pitch: 1.02,
+      onDone,
+      onStopped: () => setVoice("idle"),
+      onError: () => setVoice("idle"),
+    });
+  }
+
+  function stopAnswerAudio() {
+    answerEpoch.current += 1;
+    if (answerTimeout.current) {
+      clearTimeout(answerTimeout.current);
+      answerTimeout.current = null;
+    }
+    answerSubscription.current?.remove();
+    answerSubscription.current = null;
+    answerPlayer.current?.remove();
+    answerPlayer.current = null;
+  }
+
+  function speakWithFallback(text: string, onDone: () => void) {
+    const fallback = () => speakSystem(text, onDone);
+    void speakServer(text, onDone, fallback);
+  }
+
+  async function speakServer(text: string, onDone: () => void, fallback: () => void) {
+    const epoch = answerEpoch.current;
+    const base = url.replace(/\/$/, "");
+    try {
+      const response = await fetch(`${base}/agent/tts`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text }),
+      });
+      if (!response.ok) throw new Error(`speech ${response.status}`);
+      const data = await response.json();
+      if (!data.url) throw new Error("no speech url");
+      if (epoch !== answerEpoch.current) return; // stopped while loading
+
+      const clip = data.url.startsWith("http") ? data.url : `${base}${data.url}`;
+      const player = createAudioPlayer(clip);
+      answerPlayer.current = player;
+      answerSubscription.current = player.addListener(
+        "playbackStatusUpdate",
+        (status) => {
+          if (!status.didJustFinish || epoch !== answerEpoch.current) return;
+          stopAnswerAudio();
+          onDone();
+        },
+      );
+      // Never leave the interface stuck on "speaking" if playback dies.
+      answerTimeout.current = setTimeout(() => {
+        if (epoch !== answerEpoch.current) return;
+        stopAnswerAudio();
+        onDone();
+      }, 60000);
+      player.play();
+    } catch {
+      if (epoch !== answerEpoch.current) return;
+      stopAnswerAudio();
+      fallback();
+    }
+  }
+
   async function startListening() {
     if (listeningRef.current) return;
     try {
@@ -159,7 +254,7 @@ export default function App() {
         setVoice("idle");
         const text = "Luma needs microphone access for voice.";
         setAnswer(text);
-        Speech.speak(text, { language: "en" });
+        speakSystem(text);
         return;
       }
       await setAudioModeAsync({
@@ -168,6 +263,7 @@ export default function App() {
         shouldPlayInBackground: false,
       });
       await Speech.stop();
+      stopAnswerAudio();
       await recorder.prepareToRecordAsync();
       recorder.record();
       listeningRef.current = true;
@@ -182,7 +278,7 @@ export default function App() {
       setVoice("idle");
       const text = `Couldn't start the microphone. ${String(error)}`;
       setAnswer(text);
-      Speech.speak(text, { language: "en" });
+      speakSystem(text);
     }
   }
 
@@ -227,18 +323,13 @@ export default function App() {
       setDetections(result.detections || []);
       setEvidenceIds(result.evidence_ids ?? []);
       setVoice("speaking");
-      Speech.speak(result.answer, {
-        language: "en",
-        onDone: () => {
-          if (!handsFree.current) {
-            setVoice("idle");
-            return;
-          }
-          clearRelisten();
-          relistenTimer.current = setTimeout(() => listenRef.current(), RELISTEN_DELAY_MS);
-        },
-        onStopped: () => setVoice("idle"),
-        onError: () => setVoice("idle"),
+      speakWithFallback(result.answer, () => {
+        if (!handsFree.current) {
+          setVoice("idle");
+          return;
+        }
+        clearRelisten();
+        relistenTimer.current = setTimeout(() => listenRef.current(), RELISTEN_DELAY_MS);
       });
     } catch (error) {
       const text = error instanceof Error ? error.message : String(error);
@@ -251,12 +342,9 @@ export default function App() {
       if (missed && handsFree.current && misses.current < 2) {
         setAnswer(text);
         setVoice("speaking");
-        Speech.speak(text, {
-          language: "en",
-          onDone: () => {
-            clearRelisten();
-            relistenTimer.current = setTimeout(() => listenRef.current(), RELISTEN_DELAY_MS);
-          },
+        speakSystem(text, () => {
+          clearRelisten();
+          relistenTimer.current = setTimeout(() => listenRef.current(), RELISTEN_DELAY_MS);
         });
         return;
       }
@@ -264,7 +352,7 @@ export default function App() {
       handsFree.current = false;
       setVoice("idle");
       setAnswer(text);
-      Speech.speak(text, { language: "en" });
+      speakSystem(text);
     }
   }
 
@@ -278,6 +366,7 @@ export default function App() {
     if (voice === "speaking") {
       handsFree.current = false;
       clearRelisten();
+      stopAnswerAudio();
       void Speech.stop();
       setVoice("idle");
       return;
@@ -323,6 +412,7 @@ export default function App() {
       listeningRef.current = false;
       handsFree.current = false;
       clearRelisten();
+      stopAnswerAudio();
       void Speech.stop();
       if (recorder.isRecording) void recorder.stop();
       setVoice("idle");
@@ -335,6 +425,7 @@ export default function App() {
       if (relistenTimer.current) clearTimeout(relistenTimer.current);
       listeningRef.current = false;
       handsFree.current = false;
+      stopAnswerAudio();
       void Speech.stop();
       if (recorder.isRecording) void recorder.stop();
     };

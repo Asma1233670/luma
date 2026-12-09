@@ -39,6 +39,13 @@ visual understanding.
   Silence never reaches the model (it would invent the previous question), and
   a microphone echo of Luma's own answer is ignored rather than answered.
   Expo Go is enough: no native dev build and no extra key.
+- **Luma's voice**: answers are spoken by a local Piper voice model
+  (`data/tts/en_US-lessac-medium.onnx`), served from `/agent/tts` and played by
+  both the browser and the phone. It runs on the CPU, needs no API key and works
+  offline. Set `LUMA_TTS_VOICE=en_US-lessac-high` for a warmer, slower voice, or
+  `LUMA_TTS_ENABLED=0` to use the device's system voice instead; the clients fall
+  back to it automatically when the model is missing. Run
+  `scripts/download_tts_voice.sh` once to fetch the model into `data/tts`.
 - **Vision memory**: when the agent decides a fact is worth keeping,
   `remember_observation` writes a `Sighting` with place, time and `EVIDENCE`
   back to the image. Uncertain guesses become one short spoken question instead

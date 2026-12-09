@@ -93,6 +93,18 @@ class Settings:
     # Live frame stream: how old the newest frame may be before Luma says it cannot see.
     stream_frame_ttl: float = float(os.getenv("LUMA_STREAM_TTL_SECONDS", "3"))
 
+    # ---- spoken answers: local neural TTS (optional) ----
+    # Piper runs on the CPU with no API key. The browser and phone fall back to
+    # the system voice when the model is missing or speech is disabled.
+    tts_enabled: bool = os.getenv("LUMA_TTS_ENABLED", "1").strip().lower() not in {
+        "0", "false", "no", "off"
+    }
+    tts_dir: str = os.getenv("LUMA_TTS_DIR", "data/tts")
+    # lessac-medium is the fast compromise on a small CPU; lessac-high is
+    # warmer but about twice as slow. Both ship in data/tts when downloaded.
+    tts_voice: str = os.getenv("LUMA_TTS_VOICE", "en_US-lessac-high")
+    tts_length_scale: float = float(os.getenv("LUMA_TTS_LENGTH_SCALE", "1.0"))
+
     # ---- saved identities (local biometrics only) ----
     # Small reference crops live here separately from expiring camera frames.
     identities_dir: str = os.getenv("LUMA_IDENTITIES_DIR", "data/identities")
