@@ -59,6 +59,109 @@ def detect_timezone() -> str:
     return "UTC"  # no usable zone information: at least be consistent
 
 
+# Tavily accepts a country name to boost local sources. Derive it from the
+# detected timezone instead of hardcoding one country.
+_TIMEZONE_COUNTRIES = {
+    "Africa/Tunis": "tunisia",
+    "Africa/Cairo": "egypt",
+    "Africa/Casablanca": "morocco",
+    "Africa/Algiers": "algeria",
+    "Africa/Lagos": "nigeria",
+    "Africa/Nairobi": "kenya",
+    "Africa/Johannesburg": "south africa",
+    "Africa/Accra": "ghana",
+    "Africa/Addis_Ababa": "ethiopia",
+    "Africa/Dar_es_Salaam": "tanzania",
+    "Africa/Kampala": "uganda",
+    "Africa/Maputo": "mozambique",
+    "Africa/Tripoli": "libya",
+    "Africa/Khartoum": "sudan",
+    "Africa/Dakar": "senegal",
+    "America/New_York": "united states",
+    "America/Chicago": "united states",
+    "America/Denver": "united states",
+    "America/Phoenix": "united states",
+    "America/Los_Angeles": "united states",
+    "America/Anchorage": "united states",
+    "America/Toronto": "canada",
+    "America/Vancouver": "canada",
+    "America/Halifax": "canada",
+    "America/Mexico_City": "mexico",
+    "America/Bogota": "colombia",
+    "America/Lima": "peru",
+    "America/Santiago": "chile",
+    "America/Caracas": "venezuela",
+    "America/Sao_Paulo": "brazil",
+    "America/Argentina/Buenos_Aires": "argentina",
+    "Asia/Dubai": "united arab emirates",
+    "Asia/Riyadh": "saudi arabia",
+    "Asia/Qatar": "qatar",
+    "Asia/Kuwait": "kuwait",
+    "Asia/Muscat": "oman",
+    "Asia/Beirut": "lebanon",
+    "Asia/Amman": "jordan",
+    "Asia/Baghdad": "iraq",
+    "Asia/Tehran": "iran",
+    "Asia/Jerusalem": "israel",
+    "Asia/Tel_Aviv": "israel",
+    "Asia/Istanbul": "turkey",
+    "Asia/Tokyo": "japan",
+    "Asia/Seoul": "south korea",
+    "Asia/Shanghai": "china",
+    "Asia/Hong_Kong": "china",
+    "Asia/Taipei": "taiwan",
+    "Asia/Singapore": "singapore",
+    "Asia/Bangkok": "thailand",
+    "Asia/Jakarta": "indonesia",
+    "Asia/Kolkata": "india",
+    "Asia/Calcutta": "india",
+    "Asia/Karachi": "pakistan",
+    "Asia/Colombo": "sri lanka",
+    "Asia/Kathmandu": "nepal",
+    "Asia/Dhaka": "bangladesh",
+    "Asia/Tashkent": "uzbekistan",
+    "Asia/Almaty": "kazakhstan",
+    "Asia/Bishkek": "kyrgyzstan",
+    "Asia/Dushanbe": "tajikistan",
+    "Asia/Ulaanbaatar": "mongolia",
+    "Australia/Sydney": "australia",
+    "Australia/Melbourne": "australia",
+    "Australia/Brisbane": "australia",
+    "Australia/Perth": "australia",
+    "Pacific/Auckland": "new zealand",
+    "Europe/London": "united kingdom",
+    "Europe/Dublin": "ireland",
+    "Europe/Paris": "france",
+    "Europe/Madrid": "spain",
+    "Europe/Lisbon": "portugal",
+    "Europe/Berlin": "germany",
+    "Europe/Rome": "italy",
+    "Europe/Amsterdam": "netherlands",
+    "Europe/Brussels": "belgium",
+    "Europe/Zurich": "switzerland",
+    "Europe/Vienna": "austria",
+    "Europe/Stockholm": "sweden",
+    "Europe/Oslo": "norway",
+    "Europe/Copenhagen": "denmark",
+    "Europe/Helsinki": "finland",
+    "Europe/Warsaw": "poland",
+    "Europe/Prague": "czech republic",
+    "Europe/Budapest": "hungary",
+    "Europe/Bucharest": "romania",
+    "Europe/Sofia": "bulgaria",
+    "Europe/Zagreb": "croatia",
+    "Europe/Belgrade": "serbia",
+    "Europe/Athens": "greece",
+}
+
+
+def country_for_timezone(timezone: str) -> str:
+    """A Tavily country name for the detected timezone, or empty for no boost."""
+    if not timezone:
+        return ""
+    return _TIMEZONE_COUNTRIES.get(timezone, "")
+
+
 @dataclass(frozen=True)
 class Settings:
     # Zone used to interpret times the user gives without an offset ("tomorrow 3pm").
@@ -91,7 +194,7 @@ class Settings:
     detector_confidence: float = float(os.getenv("LUMA_DETECTOR_CONFIDENCE", "0.35"))
     detector_iou: float = float(os.getenv("LUMA_DETECTOR_IOU", "0.5"))
     # Live frame stream: how old the newest frame may be before Luma says it cannot see.
-    stream_frame_ttl: float = float(os.getenv("LUMA_STREAM_TTL_SECONDS", "3"))
+    stream_frame_ttl: float = float(os.getenv("LUMA_STREAM_TTL_SECONDS", "8"))
 
     # ---- spoken answers: local neural TTS (optional) ----
     # Piper runs on the CPU with no API key. The browser and phone fall back to
@@ -102,8 +205,20 @@ class Settings:
     tts_dir: str = os.getenv("LUMA_TTS_DIR", "data/tts")
     # lessac-medium is the fast compromise on a small CPU; lessac-high is
     # warmer but about twice as slow. Both ship in data/tts when downloaded.
-    tts_voice: str = os.getenv("LUMA_TTS_VOICE", "en_US-lessac-high")
+    tts_voice: str = os.getenv("LUMA_TTS_VOICE", "en_US-lessac-medium")
     tts_length_scale: float = float(os.getenv("LUMA_TTS_LENGTH_SCALE", "1.0"))
+
+    # ---- live web search (Tavily) ----
+    # One free key, no card. The tool is only added to the agent when a key is
+    # configured, so a missing key leaves Luma's behavior unchanged.
+    tavily_api_key: str = os.getenv("TAVILY_API_KEY", "")
+    web_search_enabled: bool = bool(tavily_api_key.strip())
+    web_search_timeout: float = float(os.getenv("LUMA_WEB_SEARCH_TIMEOUT", "8"))
+    web_search_max_results: int = int(os.getenv("LUMA_WEB_SEARCH_MAX_RESULTS", "5"))
+    web_search_cache_seconds: float = float(os.getenv("LUMA_WEB_SEARCH_CACHE_SECONDS", "600"))
+    # Derived from the detected timezone when empty; set a Tavily country name
+    # (e.g. "tunisia") only if you want to override the automatic choice.
+    web_search_country: str = os.getenv("LUMA_WEB_SEARCH_COUNTRY", "").strip().lower()
 
     # ---- saved identities (local biometrics only) ----
     # Small reference crops live here separately from expiring camera frames.

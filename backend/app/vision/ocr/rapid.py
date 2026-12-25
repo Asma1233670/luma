@@ -43,6 +43,30 @@ def _box(points, width: int, height: int) -> Box | None:
         return None
 
 
+def _reading_order(observations: list[TextObservation]) -> list[TextObservation]:
+    """Group words into visual lines, then read each line left to right.
+
+    OCR boxes on the same printed line often have slightly different y values.
+    Sorting by y alone can move a word such as "81" ahead of "ASPIRIN", turning
+    "ASPIRIN 81 MG" into "81 ASPIRIN MG". A small line tolerance fixes that.
+    """
+    if not observations:
+        return observations
+    heights = sorted(max(obs.box.h, 1e-6) for obs in observations)
+    line_gap = max(0.015, heights[len(heights) // 2] * 0.6)
+    lines: list[tuple[float, list[TextObservation]]] = []
+    for obs in sorted(observations, key=lambda o: (o.box.y + o.box.h / 2, o.box.x, o.order)):
+        center = obs.box.y + obs.box.h / 2
+        if lines and abs(center - lines[-1][0]) <= line_gap:
+            lines[-1][1].append(obs)
+        else:
+            lines.append((center, [obs]))
+    ordered: list[TextObservation] = []
+    for _, line in lines:
+        ordered.extend(sorted(line, key=lambda o: (o.box.x, o.order)))
+    return ordered
+
+
 class RapidTextReader:
     """Deterministic local OCR; returns grounded text boxes."""
 
@@ -80,7 +104,7 @@ class RapidTextReader:
             observations.append(TextObservation(
                 text=text, confidence=confidence, box=box, order=order,
             ))
-        observations.sort(key=lambda obs: (obs.box.y, obs.box.x, obs.order))
+        observations = _reading_order(observations)
         for index, obs in enumerate(observations):
             obs.order = index
         return observations

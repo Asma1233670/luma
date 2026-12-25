@@ -2,6 +2,7 @@
 import asyncio
 import json
 
+import pytest
 from agents.tool_context import ToolContext
 
 from backend.app.agent.context import CurrentFrame, LumaContext
@@ -157,3 +158,38 @@ def test_model_failure_falls_back_to_detector_words():
 
     assert result["description"] == "I can see a cup."
     assert "basic object detection" in result["uncertainty"]
+
+
+def test_observe_runs_ocr_for_a_book_or_version_request(monkeypatch):
+    seen = {}
+
+    def fake_read_text(ctx, frame, read_text):
+        seen["read_text"] = read_text
+        return []
+
+    monkeypatch.setattr(vision_tools, "_read_text", fake_read_text)
+    frame = CurrentFrame(id="f1", image=b"fake-jpeg", question=None, detections=[])
+    context = LumaContext(db=None, frame=frame, understanding=FakeUnderstanding(),
+                          text_reader=object(),
+                          spoken_transcript="Find an audiobook version of this.")
+
+    run("observe", context, question="What is this book?")
+
+    assert seen["read_text"] is True
+
+
+def test_observe_always_runs_ocr_even_for_a_generic_view(monkeypatch):
+    seen = {}
+
+    def fake_read_text(ctx, frame, read_text):
+        seen["read_text"] = read_text
+        return []
+
+    monkeypatch.setattr(vision_tools, "_read_text", fake_read_text)
+    frame = CurrentFrame(id="f1", image=b"fake-jpeg", question=None, detections=[])
+    context = LumaContext(db=None, frame=frame, understanding=FakeUnderstanding(),
+                          text_reader=object(), spoken_transcript="What do you see?")
+
+    run("observe", context, question="What do you see?")
+
+    assert seen["read_text"] is True

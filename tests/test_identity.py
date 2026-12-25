@@ -230,10 +230,14 @@ def test_a_generic_label_is_never_saved_as_an_identity(db, tmp_path):
 def test_agent_instructions_cover_self_introduction_and_recall_paraphrases():
     from backend.app.agent.luma import INSTRUCTIONS
 
-    # Self-introduction is not limited to one wording.
-    for phrase in ("I'm Asma", "I am Asma", "my name is Asma", "call me Asma", "I go by"):
+    # Self-introduction is not limited to one wording. The examples use
+    # placeholders, never a real-looking name the model could copy as a fact.
+    for phrase in ("I'm [name]", "I am [name]", "my name's [name]",
+                   "my name is [name]", "call me [name]", "I go by [name]"):
         assert phrase in INSTRUCTIONS
     assert 'relationship="self"' in INSTRUCTIONS
+    for name in ("Asma", "Sarah", "Sam", "Omar", "Miso", "Rex"):
+        assert name not in INSTRUCTIONS
 
     # Recall questions are not limited to one wording either.
     for phrase in ("do you know me?", "who am I?", "what's my name?",

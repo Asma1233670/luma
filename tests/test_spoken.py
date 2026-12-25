@@ -22,3 +22,11 @@ def test_keeps_underscores_inside_words():
 
 def test_empty_reply_stays_empty():
     assert to_spoken_text("") == ""
+
+
+def test_urls_are_not_read_aloud():
+    assert "youtube.com" not in to_spoken_text(
+        "Watch it at https://www.youtube.com/watch?v=abc.")
+    out = to_spoken_text("Watch https://x.test/a and www.y.test/b.")
+    assert "x.test" not in out and "y.test" not in out
+    assert out == "Watch and"

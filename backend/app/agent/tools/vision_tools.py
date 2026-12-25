@@ -177,6 +177,42 @@ def _observed(frame: CurrentFrame, detections: list[DetectedObject], analysis: S
     )
 
 
+async def background_scene(frame: CurrentFrame, detections: list[DetectedObject],
+                           understanding: FrameUnderstanding,
+                           text_observations: list[TextObservation] | None = None) -> str:
+    """A short scene description prepared before the model runs.
+
+    The model gets this on every camera turn, so it always has a view without
+    being forced to call a tool. It is background context: the instructions tell
+    the model not to describe it unless the user asks.
+    """
+    description = ""
+    visible: list[str] = []
+    try:
+        request = _frame_model(frame, frame.question or _DEFAULT_QUESTION)
+        analysis = await understanding.understand(request, frame.image, detections,
+                                                  text_observations)
+        description = (getattr(analysis, "description", "") or "").strip()
+        visible = [str(item) for item in (getattr(analysis, "visible_text", None) or [])]
+    except Exception:
+        log.warning("background scene description failed", exc_info=True)
+    if not visible and text_observations:
+        visible = [item.text for item in text_observations if getattr(item, "text", None)]
+    parts: list[str] = []
+    if description:
+        parts.append(description)
+    if visible:
+        parts.append("Visible text: " + " ".join(visible))
+    labels: list[str] = []
+    for detection in detections:
+        label = getattr(detection, "label", None)
+        if label and label not in labels:
+            labels.append(label)
+    if labels:
+        parts.append("Objects: " + ", ".join(labels))
+    return " ".join(parts)[:1200]
+
+
 def _finish(ctx: RunContextWrapper[LumaContext], frame: CurrentFrame,
             detections: list[DetectedObject], analysis: SceneAnalysis,
             *, remember: bool = False, candidates: list[MemoryCandidate] | None = None,
@@ -260,7 +296,9 @@ def _observe(ctx: RunContextWrapper[LumaContext], question: str | None = None,
 
     prompt = _question(question, focus)
     frame.question = prompt
-    text_observations = _read_text(ctx, frame, read_text=read_text)
+    # OCR is local and fast. Every observed frame is grounded in its visible
+    # text so labels, covers and screens are readable without a keyword.
+    text_observations = _read_text(ctx, frame, read_text=True)
     matches: list[IdentityMatch] | None = None
     checked = False
     if recognize_identity:
@@ -289,7 +327,8 @@ def observe(ctx: RunContextWrapper[LumaContext], question: str | None = None,
     Args:
         question: The user's exact question, e.g. 'what is on the table?'.
         focus: The named thing to look for, e.g. 'the mug', when there is one.
-        read_text: Whether to run local OCR and ground the answer in readable text.
+        read_text: Kept for compatibility. OCR always runs when a frame is observed,
+            so visible text is available for labels, covers and screens.
         recognize_identity: Whether to compare the frame with saved local identities.
     """
     return _observe(ctx, question, focus, read_text=read_text,

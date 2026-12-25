@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-labelledby="title">
+  <title id="title">Luma app icon: a warm orb with three listening arcs on midnight</title>
+  <defs>
+    <radialGradient id="orb" cx="36%" cy="30%" r="78%">
+      <stop offset="0%" stop-color="#FFE0B0"/>
+      <stop offset="38%" stop-color="#FFB45C"/>
+      <stop offset="100%" stop-color="#F07A4B"/>
+    </radialGradient>
+    <radialGradient id="halo" cx="50%" cy="58%" r="50%">
+      <stop offset="0%" stop-color="#FFB45C" stop-opacity="0.20"/>
+      <stop offset="100%" stop-color="#FFB45C" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="20" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+  <rect width="1024" height="1024" rx="224" fill="#0B0D10"/>
+  <circle cx="512" cy="580" r="330" fill="url(#halo)"/>
+  <g transform="translate(115 115) scale(1.55)" filter="url(#glow)">
+    <circle cx="256" cy="300" r="92" fill="url(#orb)"/>
+  </g>
+  <circle cx="459" cy="530" r="28" fill="#FFF3DC" opacity="0.55"/>
+  <g transform="translate(115 115) scale(1.55)" fill="none" stroke="#F7F3EA" stroke-width="10" stroke-linecap="round">
+    <path d="M135.7 256.2 A128 128 0 0 1 376.3 256.2"/>
+    <path d="M96.2 241.9 A170 170 0 0 1 415.8 241.9" opacity="0.72"/>
+    <path d="M56.8 227.5 A212 212 0 0 1 455.2 227.5" opacity="0.45"/>
+  </g>
+</svg>

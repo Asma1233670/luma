@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 260" role="img" aria-labelledby="title">
+  <title id="title">Luma logo lockup for light backgrounds</title>
+  <defs>
+    <radialGradient id="orb" cx="36%" cy="30%" r="78%">
+      <stop offset="0%" stop-color="#FFE0B0"/>
+      <stop offset="38%" stop-color="#FFB45C"/>
+      <stop offset="100%" stop-color="#F07A4B"/>
+    </radialGradient>
+  </defs>
+  <g transform="translate(8 8) scale(0.47)">
+    <circle cx="256" cy="300" r="92" fill="url(#orb)"/>
+    <circle cx="222" cy="268" r="18" fill="#FFF3DC" opacity="0.55"/>
+    <g fill="none" stroke="#14181F" stroke-width="10" stroke-linecap="round">
+      <path d="M135.7 256.2 A128 128 0 0 1 376.3 256.2"/>
+      <path d="M96.2 241.9 A170 170 0 0 1 415.8 241.9" opacity="0.72"/>
+      <path d="M56.8 227.5 A212 212 0 0 1 455.2 227.5" opacity="0.45"/>
+    </g>
+  </g>
+  <text x="250" y="180" fill="#14181F" font-family="Atkinson Hyperlegible, Manrope, 'Segoe UI', sans-serif" font-size="136" font-weight="700" letter-spacing="-4">Luma</text>
+</svg>

@@ -160,3 +160,27 @@ def test_answer_only_read_does_not_persist_textblocks(db, sample_png):
     assert uri.startswith("memory://")
     assert db.read("MATCH (t:TextBlock) RETURN count(t) AS n")[0]["n"] == 0
     assert db.read("MATCH (i:Image) RETURN count(i) AS n")[0]["n"] == 0
+
+
+def test_reading_order_groups_words_into_lines_before_sorting_left_to_right():
+    from backend.app.vision.ocr.rapid import _reading_order
+
+    def word(text, x, y, order, h=0.14):
+        return TextObservation(text=text, confidence=0.99,
+                               box=Box(x=x, y=y, w=0.08, h=h), order=order)
+
+    # The y values on one printed line differ slightly, as real OCR boxes do.
+    observations = [
+        word("81", 0.38, 0.270, 0),
+        word("ASPIRIN", 0.05, 0.273, 1, 0.137),
+        word("MG", 0.50, 0.273, 2, 0.137),
+        word("daily", 0.65, 0.503, 3, 0.22),
+        word("Take", 0.05, 0.533, 4, 0.15),
+        word("tablet", 0.40, 0.537, 5),
+        word("one", 0.24, 0.563, 6, 0.113),
+    ]
+
+    ordered = _reading_order(observations)
+    assert [obs.text for obs in ordered] == [
+        "ASPIRIN", "81", "MG", "Take", "one", "tablet", "daily",
+    ]

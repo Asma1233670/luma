@@ -16,8 +16,10 @@ from backend.app.agent import routes as agent_routes
 from backend.app.agent.deps import get_agent
 from backend.app.agent.luma import build_agent
 from backend.app.agent.stream import FrameStreamStore, get_frame_stream
+from backend.app.agent.tools import web_tools
 from backend.app.main import app
-from backend.app.vision.deps import get_db, get_detector, get_frame_store, get_understanding
+from backend.app.vision.deps import (get_db, get_detector, get_frame_store, get_text_reader,
+                                     get_understanding)
 from backend.app.vision.models import Box, DetectedObject, SceneAnalysis
 
 
@@ -82,6 +84,14 @@ class FakeConverter:
         return self.wav
 
 
+class FakeTextReader:
+    def __init__(self, observations=None):
+        self.observations = observations or []
+
+    def read(self, image):
+        return list(self.observations)
+
+
 class FailingConverter:
     async def __call__(self, data, suffix):
         raise RuntimeError("provider rejected sk-test-secret")
@@ -98,6 +108,7 @@ def make_client(db, model, converter, monkeypatch):
     app.dependency_overrides[get_db] = lambda: db
     app.dependency_overrides[get_detector] = lambda: FakeDetector()
     app.dependency_overrides[get_understanding] = lambda: understanding
+    app.dependency_overrides[get_text_reader] = lambda: FakeTextReader()
     app.dependency_overrides[get_agent] = lambda: build_agent(model)
     app.dependency_overrides[get_frame_store] = lambda: frames
     app.dependency_overrides[get_frame_stream] = lambda: stream
@@ -138,9 +149,11 @@ def test_voice_turn_sends_audio_and_answers(db, sample_png, monkeypatch):
     settings = model.calls[0]["model_settings"]
     assert settings.extra_body["chat_template_kwargs"]["enable_thinking"] is False
     assert settings.temperature == 0.0  # deterministic tool choice on voice
-    # The first call forces the transcript tool; later calls are free to choose.
+    # The first call forces the transcript tool; the model chooses observe.
     assert settings.tool_choice == "note_utterance"
     assert model.calls[1]["model_settings"].tool_choice is None
+    assert "BACKGROUND CAMERA VIEW" in model.calls[0]["instructions"]
+    assert "I can see a cup." in model.calls[0]["instructions"]
 
     first = json.dumps(model.calls[0]["input"])
     assert "input_audio" in first
@@ -243,7 +256,8 @@ def test_voice_turn_uses_the_newest_streamed_frame(db, sample_png, monkeypatch):
 
     assert response.status_code == 200, response.text
     assert response.json()["actions"] == ["observe"]
-    assert len(understanding.calls) == 1  # a frame was available without an upload
+    # One background view is prepared before the run, then the model observes.
+    assert len(understanding.calls) == 2
 
 
 def test_voice_and_text_share_one_conversation(db, monkeypatch):
@@ -407,3 +421,199 @@ def test_fix_wav_sizes_repairs_a_streamed_header():
     assert int.from_bytes(fixed[4:8], "little") == len(fixed) - 8
     assert fixed[36:40] == b"data"
     assert int.from_bytes(fixed[40:44], "little") == 10
+
+
+def _fake_web_results(payload):
+    return {"results": [{
+        "title": "Weather in Tunis", "url": "https://www.bbc.com/weather",
+        "content": "Sunny and warm today.", "published_date": "Thu, 10 Dec 2026 08:00:00 GMT",
+    }], "usage": {"credits": 1}}
+
+
+def test_model_can_choose_web_search_on_a_typed_turn(db, monkeypatch):
+    web_tools._cache.clear()
+    monkeypatch.setattr(web_tools, "_post", _fake_web_results)
+    model = ScriptedModel(
+        [tool_call("web_search", {"query": "weather in Tunis today"}, "w1")],
+        [message("It is sunny in Tunis today, according to the BBC.")],
+    )
+    client, _, _ = make_client(db, model, FakeConverter(), monkeypatch)
+    try:
+        response = client.post("/agent/turn", data={
+            "message": "Search the web for the weather in Tunis today.",
+            "session_id": "web-typed"})
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200, response.text
+    assert model.calls[0]["model_settings"].tool_choice is None
+    assert "web_search" in response.json()["actions"]
+
+
+def test_model_can_choose_web_search_on_a_voice_turn(db, monkeypatch):
+    web_tools._cache.clear()
+    monkeypatch.setattr(web_tools, "_post", _fake_web_results)
+    model = ScriptedModel(
+        [tool_call("note_utterance", {"transcript": "Search the web for the weather in Tunis today."}, "n1")],
+        [tool_call("web_search", {"query": "weather in Tunis today"}, "w1")],
+        [message("It is sunny in Tunis today, according to the BBC.")],
+    )
+    client, _, _ = make_client(db, model, FakeConverter(), monkeypatch)
+    try:
+        response = post_voice(client, session_id="web-voice")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200, response.text
+    assert model.calls[0]["model_settings"].tool_choice == "note_utterance"
+    assert model.calls[1]["model_settings"].tool_choice is None
+    assert "web_search" in response.json()["actions"]
+
+
+def test_a_memory_question_does_not_force_web_search(db, monkeypatch):
+    model = ScriptedModel(
+        [tool_call("note_utterance", {"transcript": "Where are my keys?"}, "n1")],
+        [message("I don't remember where your keys are right now.")],
+    )
+    client, _, _ = make_client(db, model, FakeConverter(), monkeypatch)
+    try:
+        response = post_voice(client, session_id="no-web")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200, response.text
+    assert model.calls[1]["model_settings"].tool_choice is None
+    assert "web_search" not in response.json()["actions"]
+
+
+def test_model_can_choose_observe_on_a_typed_turn(db, monkeypatch):
+    model = ScriptedModel(
+        [tool_call("observe", {"question": "What is this?"}, "o1")],
+        [message("I'm sorry, I can't see anything right now.")],
+    )
+    client, _, _ = make_client(db, model, FakeConverter(), monkeypatch)
+    try:
+        response = client.post("/agent/turn", data={
+            "message": "What is this?", "session_id": "visual-typed"})
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200, response.text
+    assert model.calls[0]["model_settings"].tool_choice is None
+    assert "observe" in response.json()["actions"]
+
+
+def test_model_can_choose_observe_on_a_voice_turn(db, monkeypatch):
+    model = ScriptedModel(
+        [tool_call("note_utterance", {"transcript": "What is this?"}, "n1")],
+        [tool_call("observe", {"question": "What is this?"}, "o1")],
+        [message("I'm sorry, I can't see anything right now.")],
+    )
+    client, _, _ = make_client(db, model, FakeConverter(), monkeypatch)
+    try:
+        response = post_voice(client, session_id="visual-voice")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200, response.text
+    assert model.calls[0]["model_settings"].tool_choice == "note_utterance"
+    assert model.calls[1]["model_settings"].tool_choice is None
+    assert "observe" in response.json()["actions"]
+
+
+def test_book_lookup_reads_first_then_searches_on_a_typed_turn(db, sample_png, monkeypatch):
+    web_tools._cache.clear()
+    monkeypatch.setattr(web_tools, "_post", _fake_web_results)
+    model = ScriptedModel(
+        [tool_call("observe", {"question": "What is this book?", "read_text": True}, "o1")],
+        [tool_call("web_search", {"query": "The Little Prince audiobook"}, "w1")],
+        [message("I found an audiobook edition of that book.")],
+    )
+    client, _, _ = make_client(db, model, FakeConverter(), monkeypatch)
+    try:
+        pushed = client.post("/agent/frame", data={"session_id": "book-typed"},
+                             files={"image": ("frame.png", sample_png, "image/png")})
+        assert pushed.status_code == 200, pushed.text
+        response = client.post("/agent/turn", data={
+            "message": "Find an audiobook version of this.", "session_id": "book-typed"})
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200, response.text
+    assert model.calls[0]["model_settings"].tool_choice is None
+    assert model.calls[1]["model_settings"].tool_choice is None
+    assert "observe" in response.json()["actions"]
+    assert "web_search" in response.json()["actions"]
+
+
+def test_book_lookup_reads_first_then_searches_on_a_voice_turn(db, sample_png, monkeypatch):
+    web_tools._cache.clear()
+    monkeypatch.setattr(web_tools, "_post", _fake_web_results)
+    model = ScriptedModel(
+        [tool_call("note_utterance", {"transcript": "Find an audiobook version of this."}, "n1")],
+        [tool_call("observe", {"question": "What is this book?", "read_text": True}, "o1")],
+        [tool_call("web_search", {"query": "The Little Prince audiobook"}, "w1")],
+        [message("I found an audiobook edition of that book.")],
+    )
+    client, _, _ = make_client(db, model, FakeConverter(), monkeypatch)
+    try:
+        pushed = client.post("/agent/frame", data={"session_id": "book-voice"},
+                             files={"image": ("frame.png", sample_png, "image/png")})
+        assert pushed.status_code == 200, pushed.text
+        response = post_voice(client, session_id="book-voice")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200, response.text
+    assert model.calls[0]["model_settings"].tool_choice == "note_utterance"
+    assert model.calls[1]["model_settings"].tool_choice is None
+    assert model.calls[2]["model_settings"].tool_choice is None
+    assert "observe" in response.json()["actions"]
+    assert "web_search" in response.json()["actions"]
+
+
+def test_model_can_observe_and_remember_a_frame(db, sample_png, monkeypatch):
+    model = ScriptedModel(
+        [tool_call("observe", {"question": "Where are my keys?"}, "o1")],
+        [tool_call("last_seen", {"thing": "keys"}, "l1")],
+        [message("I don't remember where your keys are right now.")],
+    )
+    client, _, _ = make_client(db, model, FakeConverter(), monkeypatch)
+    try:
+        pushed = client.post("/agent/frame", data={"session_id": "frame-memory"},
+                             files={"image": ("frame.png", sample_png, "image/png")})
+        assert pushed.status_code == 200, pushed.text
+        response = client.post("/agent/turn", data={
+            "message": "Where are my keys?", "session_id": "frame-memory"})
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200, response.text
+    assert model.calls[0]["model_settings"].tool_choice is None
+    assert model.calls[1]["model_settings"].tool_choice is None
+    assert "observe" in response.json()["actions"]
+    assert "last_seen" in response.json()["actions"]
+
+
+def test_model_can_observe_and_remember_a_frame_on_a_voice_turn(db, sample_png, monkeypatch):
+    model = ScriptedModel(
+        [tool_call("note_utterance", {"transcript": "Where are my keys?"}, "n1")],
+        [tool_call("observe", {"question": "Where are my keys?"}, "o1")],
+        [tool_call("last_seen", {"thing": "keys"}, "l1")],
+        [message("I don't remember where your keys are right now.")],
+    )
+    client, _, _ = make_client(db, model, FakeConverter(), monkeypatch)
+    try:
+        pushed = client.post("/agent/frame", data={"session_id": "frame-memory-voice"},
+                             files={"image": ("frame.png", sample_png, "image/png")})
+        assert pushed.status_code == 200, pushed.text
+        response = post_voice(client, session_id="frame-memory-voice")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200, response.text
+    assert model.calls[0]["model_settings"].tool_choice == "note_utterance"
+    assert model.calls[1]["model_settings"].tool_choice is None
+    assert model.calls[2]["model_settings"].tool_choice is None
+    assert "observe" in response.json()["actions"]
+    assert "last_seen" in response.json()["actions"]

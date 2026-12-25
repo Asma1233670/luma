@@ -132,7 +132,9 @@ def test_memory_only_turn_never_stores_the_attached_frame(db, sample_png):
     assert body["actions"] == ["last_seen"]
     assert frames.saved == []  # frame stayed in memory only
     assert db.read("MATCH (i:Image) RETURN count(i) AS n")[0]["n"] == 0
-    assert understanding.calls == []  # no model call for a memory question
+    # Vision is always part of Luma: one background description is prepared, but
+    # it is not an observation, stores nothing and adds no evidence.
+    assert len(understanding.calls) == 1
 
 
 def test_turn_can_observe_and_remember_in_one_visit(db, sample_png):

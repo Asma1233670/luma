@@ -39,13 +39,22 @@ visual understanding.
   Silence never reaches the model (it would invent the previous question), and
   a microphone echo of Luma's own answer is ignored rather than answered.
   Expo Go is enough: no native dev build and no extra key.
-- **Luma's voice**: answers are spoken by a local Piper voice model
-  (`data/tts/en_US-lessac-medium.onnx`), served from `/agent/tts` and played by
-  both the browser and the phone. It runs on the CPU, needs no API key and works
-  offline. Set `LUMA_TTS_VOICE=en_US-lessac-high` for a warmer, slower voice, or
-  `LUMA_TTS_ENABLED=0` to use the device's system voice instead; the clients fall
-  back to it automatically when the model is missing. Run
+- **Luma's voice**: by default, answers use the device's best system voice so
+  speech starts immediately. A **Warm voice** toggle in the browser and on the
+  phone switches to the local Piper model (`data/tts/en_US-lessac-high.onnx`),
+  served from `/agent/tts`; it sounds richer but adds a short delay because the
+  whole answer is synthesized first. It runs on the CPU, needs no API key and
+  works offline. Set `LUMA_TTS_VOICE=en_US-lessac-medium` for a faster warm
+  voice, or `LUMA_TTS_ENABLED=0` to disable the server voice entirely; the
+  clients fall back to the system voice when it is unavailable. Run
   `scripts/download_tts_voice.sh` once to fetch the model into `data/tts`.
+- **Web search**: with a free Tavily key (`TAVILY_API_KEY`, no card), Luma can
+  call `web_search` for current facts such as news, weather, prices and scores.
+  The tool is only added when a key is present; without one Luma still says web
+  search is unavailable. Results are cached for 10 minutes, queries never include
+  personal context, and the answer names its source without reading a URL aloud.
+  `LUMA_WEB_SEARCH_COUNTRY` overrides the automatic country boost, which is
+  derived from the detected timezone; leave it unset to use the timezone.
 - **Vision memory**: when the agent decides a fact is worth keeping,
   `remember_observation` writes a `Sighting` with place, time and `EVIDENCE`
   back to the image. Uncertain guesses become one short spoken question instead
@@ -59,7 +68,7 @@ visual understanding.
   or seeded demo copy.
 - **On-demand OCR**: local RapidOCR extracts grounded text when a turn needs to read words or save a text-based fact. Answer-only reads leave no graph writes.
 - **Saved identities (people and pets)**: the agent enrols a person or pet only when the user explicitly introduces one with a name, e.g. “this is my sister Sarah” or “this is my cat Miso”. Matching is local — OpenCV YuNet/SFace for faces and CLIP reference-image similarity for cats and dogs — with no cloud face API. A saved name is spoken plainly at 0.85 or above, hedged between 0.75 and 0.85, and below 0.75 the agent asks one short question. Strangers are never named.
-- **Not yet**: wake word, weather/calendar/web tools.
+- **Not yet**: wake word and calendar tools.
 
 ## Run the graph viewer
 
@@ -205,7 +214,7 @@ You can still attach an `image` directly instead of using a session; observing
 answers only, and the frame is stored only if the agent decides to keep a fact
 from it. The response contains `answer`,
 `detections`, `evidence_ids` (the boxes the agent actually used) and `actions`
-(which tools it chose). Frames older than `LUMA_STREAM_TTL_SECONDS` (default 3)
+(which tools it chose). Frames older than `LUMA_STREAM_TTL_SECONDS` (default 8)
 are treated as "I can't see right now".
 
 Send a spoken turn instead of typed text:

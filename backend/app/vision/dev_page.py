@@ -19,44 +19,143 @@ _PAGE = """<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Luma live</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
 <style>
-  :root { color-scheme: dark; }
-  body { font-family: system-ui, sans-serif; max-width: 720px; margin: 2rem auto;
-         padding: 0 1rem; background: #0b0d10; color: #f2f4f7; }
-  h1 { margin: 0 0 .25rem; font-size: 1.5rem; }
-  #stage { position: relative; width: 100%; max-width: 480px; }
-  video, #boxes { width: 100%; display: block; border-radius: 16px; }
-  video { background: #111; object-fit: contain; }
-  #boxes { position: absolute; inset: 0; pointer-events: none; border-radius: 0; }
-  #talk { font-size: 1.35rem; font-weight: 600; padding: 1rem 2rem; width: 100%;
-          max-width: 480px; margin: 1rem 0 .5rem; border: 0; border-radius: 999px;
-          background: #2b6cff; color: #fff; cursor: pointer; }
-  #talk.live { background: #e5484d; animation: pulse 1.2s ease-in-out infinite; }
-  #talk:disabled { background: #3a3f47; color: #9aa4b2; cursor: default; }
-  @keyframes pulse { 50% { opacity: .65; } }
-  #status { color: #9aa4b2; min-height: 1.4rem; }
-  #heard { color: #c7d2fe; min-height: 1.4rem; margin-top: .75rem; }
-  #answer { font-size: 1.35rem; line-height: 1.45; margin-top: .35rem;
-            min-height: 2rem; }
-  details { margin-top: 1.5rem; color: #9aa4b2; }
-  input { font-size: 1rem; padding: .5rem; width: 60%; background: #161a20;
-          color: #f2f4f7; border: 1px solid #303642; border-radius: 8px; }
-  #send { font-size: 1rem; padding: .5rem 1rem; }
-  ul { color: #9aa4b2; }
-  a { color: #8ab4ff; }
+  :root {
+    color-scheme: dark;
+    --bg: #0b0d10;
+    --surface: #14181f;
+    --text: #f7f3ea;
+    --muted: #9aa4b2;
+    --amber: #ffb45c;
+    --coral: #ff6b6b;
+    --line: #262c36;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: "Atkinson Hyperlegible", "Segoe UI", system-ui, sans-serif;
+    line-height: 1.5;
+  }
+  .wrap { max-width: 760px; margin: 0 auto; padding: 22px 20px 60px; }
+  .brand {
+    display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    padding-bottom: 16px; border-bottom: 1px solid var(--line); margin-bottom: 18px;
+    flex-wrap: wrap;
+  }
+  .brand-lockup { display: flex; align-items: center; gap: 12px; }
+  .brand svg { width: 46px; height: 46px; flex: none; }
+  .wordmark {
+    font-family: "Manrope", "Segoe UI", system-ui, sans-serif;
+    font-size: 1.65rem; font-weight: 800; letter-spacing: -0.035em; line-height: 1;
+    margin: 0;
+  }
+  .tagline {
+    color: var(--muted); font-size: 0.7rem; font-weight: 600;
+    letter-spacing: 0.16em; text-transform: uppercase; margin-top: 4px;
+  }
+  .voice-picker { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 0.78rem; }
+  .voice-picker select {
+    font-family: inherit; font-size: 0.78rem; background: var(--surface); color: var(--text);
+    border: 1px solid var(--line); border-radius: 8px; padding: 4px 6px; cursor: pointer;
+  }
+  .intro { color: var(--muted); max-width: 640px; margin: 0 0 18px; font-size: 0.95rem; }
+  .intro code { color: var(--text); background: var(--surface); padding: 2px 5px; border-radius: 5px; }
+  #stage {
+    position: relative; width: 100%; max-width: 520px;
+    border: 1px solid var(--line); border-radius: 24px; overflow: hidden;
+    background: #05070a; box-shadow: 0 20px 60px rgba(0, 0, 0, .35);
+  }
+  video, #boxes { width: 100%; display: block; }
+  video { background: #05070a; object-fit: contain; }
+  #boxes { position: absolute; inset: 0; pointer-events: none; }
+  #talk {
+    font-family: "Manrope", "Segoe UI", system-ui, sans-serif;
+    font-size: 1.2rem; font-weight: 800; letter-spacing: 0.01em;
+    padding: 1rem 2rem; width: 100%; max-width: 520px; margin: 16px 0 8px;
+    border: 0; border-radius: 999px; background: var(--amber); color: #24140a;
+    cursor: pointer; box-shadow: 0 10px 30px rgba(255, 180, 92, .22);
+  }
+  #talk:hover { filter: brightness(1.04); }
+  #talk.live { background: var(--coral); animation: pulse 1.2s ease-in-out infinite;
+               box-shadow: 0 10px 30px rgba(255, 107, 107, .25); }
+  #talk:disabled { background: #2a3038; color: var(--muted); cursor: default; box-shadow: none; }
+  @keyframes pulse { 50% { opacity: .68; } }
+  #status { color: var(--muted); min-height: 1.4rem; font-size: 0.92rem; }
+  #heard {
+    color: var(--text); background: var(--surface); border-left: 3px solid var(--amber);
+    border-radius: 14px; padding: 12px 14px; margin-top: 14px; min-height: 1.4rem;
+  }
+  #answer {
+    font-size: 1.35rem; line-height: 1.5; margin-top: 12px; min-height: 2rem;
+    background: var(--surface); border: 1px solid var(--line); border-radius: 18px;
+    padding: 16px;
+  }
+  #answer:empty { display: none; }
+  #heard:empty { display: none; }
+  #detections { color: var(--muted); margin-top: 10px; }
+  details {
+    margin-top: 18px; color: var(--muted); background: var(--surface);
+    border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px;
+  }
+  summary { cursor: pointer; color: var(--text); font-weight: 600; }
+  input {
+    font-family: inherit; font-size: 1rem; padding: .65rem .75rem; width: 60%;
+    background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 10px;
+  }
+  #send {
+    font-family: inherit; font-size: 1rem; font-weight: 700; padding: .65rem 1.1rem;
+    border: 0; border-radius: 10px; background: var(--amber); color: #24140a; cursor: pointer;
+  }
+  ul { color: var(--muted); }
+  a { color: var(--amber); }
+  :focus-visible { outline: 3px solid var(--amber); outline-offset: 3px; }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
 </style>
 </head>
 <body>
-<h1>Luma live</h1>
-<p>Live camera and voice, the same path the phone uses. The camera is optional:
-without it Luma still answers from memory, and says plainly when it cannot see.
-Works on <code>localhost</code> because browsers require a secure context for
-camera and microphone access.</p>
-<div id="stage">
-  <video id="cam" autoplay playsinline muted></video>
-  <canvas id="boxes"></canvas>
-</div>
-<canvas id="shot" hidden></canvas>
+<main class="wrap">
+  <header class="brand">
+    <div class="brand-lockup">
+      <svg viewBox="0 0 512 512" aria-hidden="true">
+        <defs>
+          <radialGradient id="luma-orb" cx="36%" cy="30%" r="78%">
+            <stop offset="0%" stop-color="#FFE0B0"/>
+            <stop offset="38%" stop-color="#FFB45C"/>
+            <stop offset="100%" stop-color="#F07A4B"/>
+          </radialGradient>
+        </defs>
+        <circle cx="256" cy="300" r="92" fill="url(#luma-orb)"/>
+        <circle cx="222" cy="268" r="18" fill="#FFF3DC" opacity="0.55"/>
+        <g fill="none" stroke="#F7F3EA" stroke-width="10" stroke-linecap="round">
+          <path d="M135.7 256.2 A128 128 0 0 1 376.3 256.2"/>
+          <path d="M96.2 241.9 A170 170 0 0 1 415.8 241.9" opacity="0.72"/>
+          <path d="M56.8 227.5 A212 212 0 0 1 455.2 227.5" opacity="0.45"/>
+        </g>
+      </svg>
+      <div>
+        <h1 class="wordmark">Luma</h1>
+        <div class="tagline">Seeing with you</div>
+      </div>
+    </div>
+    <label class="voice-picker">Voice
+      <select id="voiceMode" aria-label="Voice mode" title="Warm voice sounds richer but adds a short delay">
+        <option value="fast">Fast (device)</option>
+        <option value="warm">Warm (server)</option>
+      </select>
+    </label>
+  </header>
+  <p class="intro">Live camera and voice, the same path the phone uses. The camera is optional:
+  without it Luma still answers from memory, and says plainly when it cannot see.
+  Works on <code>localhost</code> because browsers require a secure context for
+  camera and microphone access.</p>
+  <div id="stage">
+    <video id="cam" autoplay playsinline muted></video>
+    <canvas id="boxes"></canvas>
+  </div>
+  <canvas id="shot" hidden></canvas>
 <p>
   <button id="talk" type="button" aria-pressed="false">Talk</button>
 </p>
@@ -69,6 +168,7 @@ camera and microphone access.</p>
   <p><label>Message <input id="q" placeholder="what do you see?"></label></p>
   <p><button id="send" type="button">Send</button></p>
 </details>
+</main>
 <script>
 const cam = document.getElementById('cam');
 const stage = document.getElementById('stage');
@@ -82,6 +182,19 @@ const talk = document.getElementById('talk');
 const sendButton = document.getElementById('send');
 const question = () => document.getElementById('q').value.trim();
 const sessionId = 'dev-' + Date.now() + '-' + Math.random().toString(36).slice(2);
+
+// Fast device speech starts immediately; the warm server voice is opt-in because
+// synthesizing a whole answer first adds a noticeable pause.
+let voiceMode = 'fast';
+try { voiceMode = localStorage.getItem('luma-voice') || 'fast'; } catch (err) { /* private mode */ }
+const voiceSelect = document.getElementById('voiceMode');
+if (voiceSelect) {
+  voiceSelect.value = voiceMode;
+  voiceSelect.addEventListener('change', () => {
+    voiceMode = voiceSelect.value;
+    try { localStorage.setItem('luma-voice', voiceMode); } catch (err) { /* private mode */ }
+  });
+}
 
 const FRAME_INTERVAL_MS = 500;
 const SILENCE_DB = -40;
@@ -426,6 +539,10 @@ async function sendClip(blob, mime) {
 async function speak(text, done) {
   if (!text || !text.trim()) {
     if (done) done();
+    return;
+  }
+  if (voiceMode !== 'warm') {
+    speakSystem(text, done);
     return;
   }
   const myEpoch = speakEpoch;

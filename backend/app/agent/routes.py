@@ -20,6 +20,7 @@ from backend.app.agent.context import CurrentFrame, LumaContext
 from backend.app.agent.deps import get_agent
 from backend.app.agent.luma import FirstToolModel
 from backend.app.agent.spoken import to_spoken_text
+from backend.app.agent.tools.vision_tools import background_scene
 from backend.app.agent.stream import FrameStreamStore, get_frame_stream
 from backend.app.db.client import LumaDB
 from backend.app.llm import model_extra_body
@@ -243,10 +244,23 @@ async def _run_turn(
         service=FrameMemoryService(db=db, frames=frames),
         last_answer=_LAST_ANSWERS.get(session_key) if session_key else None,
     )
+    if frame is not None:
+        # Vision is always part of Luma: a short background view is prepared
+        # before the model runs. The model sees it on every camera turn but is
+        # told not to describe it unless the user asks.
+        try:
+            text_observations = await asyncio.to_thread(text_reader.read, frame.image)
+        except Exception:
+            log.warning("background OCR failed", exc_info=True)
+            text_observations = []
+        context.scene_summary = await background_scene(
+            frame, detections, understanding, text_observations)
     if audio is not None:
         if audio_format is None:
             raise HTTPException(status_code=415, detail="Unsupported audio format.")
-        # Force the transcript on the first call; the rest of the run is auto.
+        # Force only the transcript: it is infrastructure for showing what was heard
+        # and for replaying text instead of audio. Every other tool is the model's
+        # own choice, guided by the instructions and the camera status.
         agent = agent.clone(model=FirstToolModel(agent.model, "note_utterance"))
         content: list | str = [
             {"type": "input_text", "text": VOICE_PROMPT},

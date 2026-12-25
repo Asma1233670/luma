@@ -52,6 +52,10 @@ class LumaContext:
     # Exact words from the latest spoken turn, captured by note_utterance.
     # The audio itself is never kept in conversation history.
     spoken_transcript: str | None = None
+    # A short description of the live camera view, prepared before the model runs.
+    # It is background context: the model sees it every turn but does not describe
+    # it unless the user asks about something visible.
+    scene_summary: str | None = None
     # Luma's previous answer, so a microphone that picked up Luma's own voice
     # is recognised as an echo instead of a new request.
     last_answer: str | None = None

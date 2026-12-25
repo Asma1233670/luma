@@ -3,9 +3,11 @@ import {
   AccessibilityInfo,
   AppState,
   Button,
+  Image,
   LayoutChangeEvent,
   Pressable,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   View,
@@ -26,6 +28,7 @@ import {
 import { DEFAULT_URL, sendFrame, voiceTurn, type DetectedObject } from "./src/api";
 
 const FRAME_INTERVAL_MS = 500; // about 2 frames per second: live enough without a native dev build
+const LUMA_LOGO = require("./assets/luma-logo.png");
 
 // Voice is one tap per question: record, answer, stop. Silence ends the clip on
 // its own; tapping again ends it early and the 15 s cap is a backstop. The audio
@@ -61,6 +64,7 @@ export default function App() {
   const [stage, setStage] = useState({ width: 0, height: 0 });
   const [streaming, setStreaming] = useState(false);
   const [voice, setVoice] = useState<VoiceState>("idle");
+  const [warmVoice, setWarmVoice] = useState(false);
 
   const sessionId = useRef<string | null>(null);
   if (!sessionId.current) sessionId.current = newSessionId();
@@ -201,6 +205,12 @@ export default function App() {
   }
 
   function speakWithFallback(text: string, onDone: () => void) {
+    // Fast device speech starts immediately. The warm server voice is opt-in:
+    // synthesizing a whole answer first adds a noticeable pause.
+    if (!warmVoice) {
+      speakSystem(text, onDone);
+      return;
+    }
     const fallback = () => speakSystem(text, onDone);
     void speakServer(text, onDone, fallback);
   }
@@ -436,7 +446,14 @@ export default function App() {
     setStage({ width, height });
   }
 
-  if (!permission) return <View style={styles.center} />;
+  if (!permission) {
+    return (
+      <View style={styles.center}>
+        <Image source={LUMA_LOGO} style={styles.centerLogo} resizeMode="contain" accessibilityLabel="Luma" />
+        <Text style={styles.text}>Starting Luma…</Text>
+      </View>
+    );
+  }
 
   const cameraGranted = permission.granted;
 
@@ -456,6 +473,21 @@ export default function App() {
 
   return (
     <View style={styles.container}>
+      <View style={styles.header}>
+        <Image
+          source={LUMA_LOGO}
+          style={styles.logo}
+          resizeMode="contain"
+          accessibilityRole="image"
+          accessibilityLabel="Luma"
+        />
+        <View style={styles.statusPill}>
+          <View style={[styles.statusDot, cameraGranted && streaming ? styles.statusDotLive : null]} />
+          <Text style={styles.statusText}>
+            {!cameraGranted ? "Camera off" : streaming ? "Live" : "Connecting"}
+          </Text>
+        </View>
+      </View>
       <View style={styles.cameraWrap} onLayout={onStageLayout}>
         {cameraGranted ? (
           <CameraView
@@ -467,8 +499,15 @@ export default function App() {
           />
         ) : (
           <View style={styles.cameraOff}>
+            <Image
+              source={LUMA_LOGO}
+              style={styles.cameraOffLogo}
+              resizeMode="contain"
+              accessibilityRole="image"
+              accessibilityLabel="Luma"
+            />
             <Text style={styles.cameraOffText}>Camera is off. Voice still works.</Text>
-            <Button title="Enable camera" onPress={requestPermission} color="#00e5ff" />
+            <Button title="Enable camera" onPress={requestPermission} color="#FFB45C" />
           </View>
         )}
         <View style={styles.overlay} pointerEvents="none">
@@ -482,11 +521,6 @@ export default function App() {
         </View>
       </View>
       <View style={styles.panel}>
-        <Text style={styles.status}>
-          {!cameraGranted
-            ? "○ Camera off — voice still works"
-            : streaming ? "● Live — Luma is watching" : "○ Connecting to camera…"}
-        </Text>
         <Text style={styles.voiceStatus} accessibilityLiveRegion="polite">
           {voiceStatus}
         </Text>
@@ -506,6 +540,33 @@ export default function App() {
         >
           <Text style={styles.talkText}>{talkLabel}</Text>
         </Pressable>
+        {transcript ? (
+          <View style={styles.heardCard}>
+            <Text style={styles.heardLabel}>You said</Text>
+            <Text style={styles.heard}>{transcript}</Text>
+          </View>
+        ) : null}
+        {answer ? (
+          <View style={styles.answerCard}>
+            <Text style={styles.answer} accessibilityLiveRegion="polite">
+              {answer}
+            </Text>
+          </View>
+        ) : null}
+        <View style={styles.voiceRow}>
+          <View style={styles.voiceText}>
+            <Text style={styles.voiceLabel}>Warm voice</Text>
+            <Text style={styles.voiceHint}>Richer, but adds a short delay</Text>
+          </View>
+          <Switch
+            value={warmVoice}
+            onValueChange={setWarmVoice}
+            accessibilityLabel="Warm voice"
+            accessibilityHint="Richer voice, but it takes longer to start."
+            trackColor={{ false: "#262C36", true: "#FFB45C" }}
+            thumbColor={warmVoice ? "#24140A" : "#9AA4B2"}
+          />
+        </View>
         <TextInput
           style={styles.input}
           value={url}
@@ -513,56 +574,151 @@ export default function App() {
           autoCapitalize="none"
           autoCorrect={false}
           placeholder="Luma server URL"
-          placeholderTextColor="#777"
+          placeholderTextColor="#6B7480"
         />
-        {transcript ? <Text style={styles.heard}>You said: {transcript}</Text> : null}
-        <Text style={styles.answer} accessibilityLiveRegion="polite">
-          {answer}
-        </Text>
       </View>
     </View>
   );
 }
 
+const colors = {
+  bg: "#0B0D10",
+  surface: "#14181F",
+  text: "#F7F3EA",
+  muted: "#9AA4B2",
+  amber: "#FFB45C",
+  coral: "#FF6B6B",
+  line: "#262C36",
+};
+
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#000" },
-  cameraWrap: { flex: 1, position: "relative", backgroundColor: "#000" },
+  container: { flex: 1, backgroundColor: colors.bg },
+  header: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    backgroundColor: colors.bg,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.line,
+  },
+  logo: { width: 128, height: 44 },
+  statusPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.line,
+  },
+  statusDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.muted },
+  statusDotLive: {
+    backgroundColor: colors.amber,
+    shadowColor: colors.amber,
+    shadowOpacity: 0.6,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 0 },
+    elevation: 4,
+  },
+  statusText: { color: colors.muted, fontSize: 12, fontWeight: "600", letterSpacing: 0.3 },
+  cameraWrap: { flex: 1, position: "relative", backgroundColor: "#05070A" },
   camera: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0 },
   cameraOff: {
     position: "absolute", top: 0, left: 0, right: 0, bottom: 0,
-    alignItems: "center", justifyContent: "center", gap: 12, padding: 24,
+    alignItems: "center", justifyContent: "center", gap: 14, padding: 24,
+    backgroundColor: colors.bg,
   },
-  cameraOffText: { color: "#9aa4b2", fontSize: 16, textAlign: "center" },
+  cameraOffLogo: { width: 200, height: 68, marginBottom: 4 },
+  cameraOffText: {
+    color: colors.muted, fontSize: 17, lineHeight: 24, textAlign: "center", maxWidth: 280,
+  },
   overlay: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0 },
-  box: { position: "absolute", borderWidth: 2, borderColor: "#00e5ff" },
-  label: {
-    position: "absolute", top: -20, left: 0,
-    backgroundColor: "#00e5ff", color: "#001018", fontSize: 12,
+  box: {
+    position: "absolute", borderWidth: 2, borderColor: colors.amber, borderRadius: 4,
+    backgroundColor: "rgba(255, 180, 92, 0.08)",
   },
-  panel: { padding: 16, gap: 10, backgroundColor: "#111" },
-  status: { color: "#00e5ff", fontSize: 13 },
-  voiceStatus: { color: "#b8f5ff", fontSize: 14, minHeight: 18 },
+  label: {
+    position: "absolute", top: -22, left: 0,
+    backgroundColor: colors.amber, color: "#24140A", fontSize: 11,
+    fontWeight: "700", paddingHorizontal: 5, paddingVertical: 2, borderRadius: 4,
+  },
+  panel: {
+    padding: 16, gap: 12, backgroundColor: colors.bg,
+    borderTopWidth: 1, borderTopColor: colors.line,
+  },
+  voiceStatus: {
+    color: colors.muted, fontSize: 14, lineHeight: 20, minHeight: 20, textAlign: "center",
+  },
   talk: {
-    minHeight: 64,
-    borderRadius: 12,
-    backgroundColor: "#00e5ff",
+    minHeight: 72,
+    borderRadius: 999,
+    backgroundColor: colors.amber,
     alignItems: "center",
     justifyContent: "center",
-    paddingHorizontal: 16,
+    paddingHorizontal: 20,
+    shadowColor: colors.amber,
+    shadowOpacity: 0.25,
+    shadowRadius: 18,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 8,
   },
-  talkLive: { backgroundColor: "#ff4d6d" },
-  talkDisabled: { backgroundColor: "#2a6f7a" },
-  talkPressed: { opacity: 0.8 },
-  talkText: { color: "#001018", fontSize: 22, fontWeight: "700" },
+  talkLive: {
+    backgroundColor: colors.coral,
+    shadowColor: colors.coral,
+    shadowOpacity: 0.3,
+  },
+  talkDisabled: { backgroundColor: "#2A3038", shadowOpacity: 0, elevation: 0 },
+  talkPressed: { opacity: 0.9 },
+  talkText: { color: "#24140A", fontSize: 21, fontWeight: "800", letterSpacing: 0.2 },
+  heardCard: {
+    backgroundColor: colors.surface,
+    borderRadius: 14,
+    padding: 12,
+    gap: 2,
+    borderLeftWidth: 3,
+    borderLeftColor: colors.amber,
+  },
+  heardLabel: {
+    color: colors.muted, fontSize: 11, fontWeight: "700",
+    letterSpacing: 0.8, textTransform: "uppercase",
+  },
+  heard: { color: colors.text, fontSize: 16, lineHeight: 22 },
+  answerCard: {
+    backgroundColor: colors.surface,
+    borderRadius: 18,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: colors.line,
+  },
+  answer: { color: colors.text, fontSize: 20, lineHeight: 28 },
+  voiceRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+    paddingHorizontal: 2,
+  },
+  voiceText: { flex: 1 },
+  voiceLabel: { color: colors.text, fontSize: 15, fontWeight: "600" },
+  voiceHint: { color: colors.muted, fontSize: 12 },
   input: {
     borderWidth: 1,
-    borderColor: "#444",
-    borderRadius: 8,
-    padding: 10,
-    color: "#fff",
+    borderColor: colors.line,
+    borderRadius: 12,
+    padding: 12,
+    color: colors.text,
+    backgroundColor: colors.surface,
+    fontSize: 14,
+    minHeight: 44,
   },
-  heard: { color: "#9ad", fontSize: 15 },
-  answer: { color: "#fff", fontSize: 18, minHeight: 60 },
-  center: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24, gap: 16 },
-  text: { color: "#fff", fontSize: 18, textAlign: "center" },
+  center: {
+    flex: 1, alignItems: "center", justifyContent: "center",
+    padding: 24, gap: 16, backgroundColor: colors.bg,
+  },
+  centerLogo: { width: 180, height: 62 },
+  text: { color: colors.text, fontSize: 18, textAlign: "center" },
 });

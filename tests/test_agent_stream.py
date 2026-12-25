@@ -123,7 +123,7 @@ def test_memory_only_turn_ignores_a_live_stream(db):
 
     assert response.status_code == 200, response.text
     assert response.json()["actions"] == ["last_seen"]
-    assert frames.saved == [] and understanding.calls == []
+    assert frames.saved == [] and len(understanding.calls) == 1  # background view only
     assert db.read("MATCH (i:Image) RETURN count(i) AS n")[0]["n"] == 0
 
 

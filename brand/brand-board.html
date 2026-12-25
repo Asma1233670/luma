@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Luma — warm orb brand concept</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --midnight: #0B0D10;
+    --surface: #14181F;
+    --surface-2: #1B2029;
+    --cream: #F7F3EA;
+    --muted: #9AA4B2;
+    --amber: #FFB45C;
+    --coral: #FF6B6B;
+    --success: #7ADFA0;
+    --line: #262C36;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--midnight);
+    color: var(--cream);
+    font-family: "Atkinson Hyperlegible", "Segoe UI", system-ui, sans-serif;
+    line-height: 1.5;
+  }
+  main { max-width: 1120px; margin: 0 auto; padding: 40px 24px 64px; }
+  h1, h2, h3 { font-family: "Manrope", "Segoe UI", system-ui, sans-serif; }
+  h1 { font-size: clamp(28px, 4vw, 44px); margin: 18px 0 6px; letter-spacing: -0.03em; }
+  h2 { font-size: 22px; margin: 0 0 6px; letter-spacing: -0.02em; }
+  h3 { font-size: 16px; margin: 0 0 8px; }
+  p { margin: 0 0 12px; }
+  .sub { color: var(--muted); max-width: 680px; font-size: 17px; }
+  .badge {
+    display: inline-block; padding: 5px 12px; border-radius: 999px;
+    background: rgba(255, 180, 92, 0.12); color: var(--amber);
+    border: 1px solid rgba(255, 180, 92, 0.28);
+    font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+  }
+  .grid { display: grid; gap: 18px; }
+  .two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  @media (max-width: 760px) { .two, .three { grid-template-columns: 1fr; } }
+  section { margin-top: 42px; }
+  .card {
+    background: var(--surface); border: 1px solid var(--line);
+    border-radius: 20px; padding: 22px;
+  }
+  .card.dark { background: #0E1218; }
+  .card.light { background: #F7F3EA; color: #14181F; }
+  .mark-stage {
+    display: grid; place-items: center; min-height: 320px;
+    border-radius: 16px; background: var(--midnight);
+    border: 1px solid var(--line);
+  }
+  .mark-stage.light { background: #F7F3EA; border-color: #E4DDCF; }
+  .mark-stage img { width: min(300px, 70%); height: auto; }
+  .caption { color: var(--muted); font-size: 14px; margin-top: 10px; }
+  .light .caption { color: #5B6470; }
+  .icon-row { display: flex; align-items: center; gap: 24px; flex-wrap: wrap; }
+  .icon-row img { width: 160px; height: 160px; border-radius: 36px; }
+  .swatches { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+  .swatch { border-radius: 14px; overflow: hidden; border: 1px solid var(--line); }
+  .swatch .chip { height: 86px; }
+  .swatch .meta { padding: 10px 12px; background: var(--surface-2); font-size: 13px; }
+  .swatch .meta strong { display: block; font-size: 14px; }
+  .swatch .meta span { color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .type-sample { font-size: 30px; line-height: 1.35; margin: 0 0 6px; }
+  .type-label { color: var(--muted); font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; }
+  .phone-wrap { display: grid; place-items: center; padding: 10px 0; }
+  .phone {
+    width: 330px; border-radius: 42px; padding: 22px;
+    background: #0E1218; border: 1px solid #262C36;
+    box-shadow: 0 30px 80px rgba(0,0,0,.45);
+  }
+  .status { display: flex; align-items: center; gap: 9px; color: var(--muted); font-size: 14px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--amber); box-shadow: 0 0 0 6px rgba(255,180,92,.12); }
+  .wave { display: flex; align-items: center; gap: 5px; height: 44px; margin: 18px 0 10px; }
+  .wave i { display: block; width: 5px; border-radius: 4px; background: var(--amber); animation: wave 1.1s ease-in-out infinite; }
+  .wave i:nth-child(1) { height: 14px; animation-delay: -.9s; }
+  .wave i:nth-child(2) { height: 30px; animation-delay: -.6s; }
+  .wave i:nth-child(3) { height: 42px; animation-delay: -.3s; }
+  .wave i:nth-child(4) { height: 24px; animation-delay: -.8s; }
+  .wave i:nth-child(5) { height: 36px; animation-delay: -.4s; }
+  .wave i:nth-child(6) { height: 18px; animation-delay: -.7s; }
+  .wave i:nth-child(7) { height: 28px; animation-delay: -.2s; }
+  @keyframes wave { 0%,100% { transform: scaleY(.45); opacity:.55 } 50% { transform: scaleY(1); opacity:1 } }
+  .talk {
+    width: 124px; height: 124px; border-radius: 50%; margin: 12px auto 16px;
+    display: grid; place-items: center; text-align: center;
+    background: radial-gradient(circle at 35% 30%, #FFD9A0, #FFB45C 45%, #F07A4B);
+    color: #24140A; font-weight: 800; font-family: "Manrope", system-ui, sans-serif;
+    font-size: 18px; box-shadow: 0 0 0 10px rgba(255,180,92,.10), 0 18px 40px rgba(255,140,70,.25);
+    border: 0;
+  }
+  .talk span { display: block; font-size: 12px; font-weight: 600; opacity: .72; margin-top: 2px; }
+  .heard { color: var(--muted); font-size: 14px; margin: 8px 0 4px; }
+  .answer { font-size: 19px; line-height: 1.45; margin: 0 0 12px; }
+  .source {
+    display: inline-block; padding: 5px 10px; border-radius: 999px;
+    background: rgba(255,180,92,.10); color: var(--amber);
+    border: 1px solid rgba(255,180,92,.25); font-size: 12px;
+  }
+  .list { margin: 0; padding-left: 20px; color: var(--muted); }
+  .list li { margin: 6px 0; }
+  .list strong { color: var(--cream); }
+  .dont li strong { color: var(--coral); }
+  footer { margin-top: 48px; padding-top: 20px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <span class="badge">Concept 01 · Warm orb</span>
+    <img src="luma-logo.svg" alt="Luma" style="width:min(360px,80%);height:auto;margin-top:18px">
+    <p class="sub">A warm light that listens. The orb is Luma’s presence; the three arcs are listening and voice. Built for calm, high-contrast, voice-first use.</p>
+  </header>
+
+  <section>
+    <h2>The mark</h2>
+    <p class="sub">One simple shape that still reads at 24 pixels. The mark works on midnight and on warm cream.</p>
+    <div class="grid two">
+      <div class="card dark">
+        <div class="mark-stage"><img src="luma-mark.svg" alt="Luma mark on dark"></div>
+        <div class="caption">Primary · midnight background</div>
+      </div>
+      <div class="card light">
+        <div class="mark-stage light"><img src="luma-mark-light.svg" alt="Luma mark on light"></div>
+        <div class="caption">For light surfaces · dark arcs</div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>App icon</h2>
+    <div class="card">
+      <div class="icon-row">
+        <img src="luma-app-icon.svg" alt="Luma app icon">
+        <div>
+          <h3>Rounded square, generous safe area</h3>
+          <p class="sub" style="font-size:15px">The orb sits inside the iOS/Android safe zone. No text in the icon; the wordmark lives in the app and on the website.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Palette</h2>
+    <p class="sub">Warm light on a deep, calm ground. Amber is the primary action; coral is a gentle accent, never a warning colour on its own.</p>
+    <div class="swatches">
+      <div class="swatch"><div class="chip" style="background:#0B0D10"></div><div class="meta"><strong>Midnight</strong><span>#0B0D10</span></div></div>
+      <div class="swatch"><div class="chip" style="background:#14181F"></div><div class="meta"><strong>Surface</strong><span>#14181F</span></div></div>
+      <div class="swatch"><div class="chip" style="background:#F7F3EA"></div><div class="meta"><strong>Warm cream</strong><span>#F7F3EA</span></div></div>
+      <div class="swatch"><div class="chip" style="background:#FFB45C"></div><div class="meta"><strong>Amber</strong><span>#FFB45C</span></div></div>
+      <div class="swatch"><div class="chip" style="background:#FF6B6B"></div><div class="meta"><strong>Coral</strong><span>#FF6B6B</span></div></div>
+      <div class="swatch"><div class="chip" style="background:#9AA4B2"></div><div class="meta"><strong>Muted</strong><span>#9AA4B2</span></div></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Type</h2>
+    <p class="sub">Atkinson Hyperlegible for anything the person reads; Manrope for headings and controls. Both are clear at small sizes and with low vision.</p>
+    <div class="grid two">
+      <div class="card">
+        <div class="type-label">Atkinson Hyperlegible · body & answers</div>
+        <p class="type-sample">I’m here with you. What would you like me to look at?</p>
+        <p class="sub" style="font-size:14px">Use 18–20 sp for body and 24–32 sp for spoken answers. Line height 1.4–1.5.</p>
+      </div>
+      <div class="card">
+        <div class="type-label">Manrope · headings & buttons</div>
+        <p class="type-sample" style="font-family:'Manrope',sans-serif;font-weight:800;letter-spacing:-.03em">Luma is listening.</p>
+        <p class="sub" style="font-size:14px">One primary action per screen. Keep button labels short and literal: “Talk”, “Stop”, “Try again”.</p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Voice-first screen</h2>
+    <p class="sub">The home screen is one large action, a clear state, and the answer in large type. No dense menus, no small icons, no colour-only status.</p>
+    <div class="card">
+      <div class="phone-wrap">
+        <div class="phone">
+          <div class="status"><span class="dot"></span> Listening · tap to finish</div>
+          <div class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          <button class="talk" type="button" aria-label="Talk">Talk<span>hold to speak</span></button>
+          <div class="heard">You said: Where are my keys?</div>
+          <p class="answer">I looked for your keys. They were last seen on the kitchen counter about fifteen minutes ago. Would you like me to remember that spot?</p>
+          <span class="source">tap.info.tn · weather</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+
+  <footer>
+    <p><strong>Vector starting point.</strong> Refine the curves in Figma, Illustrator or Inkscape, then convert the wordmark to outlines. Keep the mark monochrome-tested and check contrast at 24 px and 512 px.</p>
+    <p>Palette and type are a starting point, not a final brand system. The phone UI above is a direction mock, not implemented app code.</p>
+  </footer>
+</main>
+</body>
+</html>
