@@ -20,9 +20,9 @@ from viz.server import mount_viz
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     # Load the local voice model in the background; the server starts at once.
-    warm = asyncio.create_task(warm_speech())
+    tts_model = asyncio.create_task(warm_speech())
     yield
-    warm.cancel()
+    tts_model.cancel()
     await close_agents()
 
 

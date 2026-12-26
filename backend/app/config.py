@@ -37,7 +37,7 @@ def _known_zone(name: str) -> str | None:
 def detect_timezone() -> str:
     """The user's timezone: explicit override, then the machine's setting.
 
-    An IANA name (e.g. Africa/Tunis) is used rather than a fixed offset so that
+    An IANA name (Area/Location, e.g. Africa/Tunis) is used rather than a fixed offset so that
     daylight-saving rules still apply to times like "tomorrow at 3pm".
     """
     for name in (os.getenv("LUMA_TZ"), os.getenv("TZ")):
@@ -102,8 +102,6 @@ _TIMEZONE_COUNTRIES = {
     "Asia/Amman": "jordan",
     "Asia/Baghdad": "iraq",
     "Asia/Tehran": "iran",
-    "Asia/Jerusalem": "israel",
-    "Asia/Tel_Aviv": "israel",
     "Asia/Istanbul": "turkey",
     "Asia/Tokyo": "japan",
     "Asia/Seoul": "south korea",
@@ -172,8 +170,8 @@ class Settings:
     api_key: str = os.getenv("NVIDIA_API_KEY")
     base_url: str = os.getenv("BASE_URL", "https://integrate.api.nvidia.com/v1")
     model: str = os.getenv("MODEL", "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning")
-    # Thinking is off by default: it is much faster and picks tools more reliably.
-    enable_thinking: bool = os.getenv("LUMA_ENABLE_THINKING", "").strip().lower() in {
+    # Thinking is on
+    enable_thinking: bool = os.getenv("LUMA_ENABLE_THINKING", "true").strip().lower() in {
         "1", "true", "yes", "on"
     }
     db_path: str = os.getenv("LUMA_DB_PATH", "data/luma.relate")
