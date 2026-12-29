@@ -10,7 +10,7 @@ Two ideas: **layers** (what is locked vs. extensible) and **perception expires, 
 | World: events | `:Event` + `Sighting`, `Memory`, `Appointment`, `Reminder` | permanent | yes, via the registry |
 | Registry | `EntityType` | permanent | `define_type` only |
 
-Persistent *things* carry the base label `:Entity`; durable *events* carry `:Event`. Generic
+Persistent nodes carry the base label `:Entity`; durable *events* carry `:Event`. Generic
 queries use the base label; specific ones use the second label (`:Entity:Object`).
 
 ## Flow
@@ -31,7 +31,7 @@ Image -HAS_TEXT-> TextBlock                         (OCR evidence, only on remem
 - Embeddings live in `embedding` (list of floats) on `Detection`, `Image`, `TextBlock`, `Entity`.
 - Binary media stays on disk; the graph stores only `uri`.
 - Agent-defined types go through `define_type()`: names are normalised (PascalCase labels,
-  UPPER_SNAKE relationships), exact matches are reused, near-duplicates are flagged.
+  UPPER_SNAKE relationships), exact matches are reused, near-duplicates are flagged (threshold 0.8).
 - Agent-authored Cypher runs on a read-only connection; writes only go through tools.
 
 ## Retention

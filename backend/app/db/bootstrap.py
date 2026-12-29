@@ -20,7 +20,7 @@ def _statements(text: str) -> list[str]:
 
 
 def _resolve_dims(embed_dim: int | dict[str, int] | None) -> dict[str, int]:
-    """An int applies to every label (legacy); a dict overrides selected labels."""
+    """embed_dim: An int applies to every label (legacy); a dict overrides selected labels."""
     dims = dict(DEFAULT_VECTOR_DIMS)
     if isinstance(embed_dim, dict):
         dims.update(embed_dim)
@@ -47,8 +47,8 @@ def _stored_dims(db: LumaDB) -> dict[str, int]:
 def bootstrap(db: LumaDB, embed_dim: int | dict[str, int] | None = None) -> None:
     """Create constraints, indexes, vector indexes and built-in types.
 
-    Pass an int to give every label the same size (old behaviour), or a dict such as
-    settings.embed_dims for per-label sizes. Vector indexes are rebuilt only when the
+    Pass an int to give every label the same embedding size, or a dict such as
+    settings.embed_dims for per-label embedding sizes. Vector indexes are rebuilt only when the
     stored dimensions differ, so ordinary startups stay cheap.
     """
     dims = _resolve_dims(embed_dim)
