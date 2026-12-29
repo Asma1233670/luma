@@ -6,7 +6,7 @@ Constraints discovered against relate-db 1.0.1:
   * A read-only connection is a snapshot taken when it opens; a fresh one sees all earlier writes.
 
 Design:
-  * One dedicated "owner" thread opens and uses the writer connection. Every write is shipped to
+  * One dedicated "owner" thread opens and uses the writer connection. Every write is routed to
     it, so LumaDB can be called from ANY thread (agent tool workers, web request threads,
     schedulers) without tripping thread affinity.
   * A lock serialises callers, and makes transaction() atomic with respect to other callers.

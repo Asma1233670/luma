@@ -170,8 +170,8 @@ class Settings:
     api_key: str = os.getenv("NVIDIA_API_KEY")
     base_url: str = os.getenv("BASE_URL", "https://integrate.api.nvidia.com/v1")
     model: str = os.getenv("MODEL", "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning")
-    # Thinking is on
-    enable_thinking: bool = os.getenv("LUMA_ENABLE_THINKING", "true").strip().lower() in {
+    # Thinking is by default off. This way it won't take much time for tool calls.
+    enable_thinking: bool = os.getenv("LUMA_ENABLE_THINKING", "").strip().lower() in {
         "1", "true", "yes", "on"
     }
     db_path: str = os.getenv("LUMA_DB_PATH", "data/luma.relate")
