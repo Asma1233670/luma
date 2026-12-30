@@ -193,7 +193,8 @@ def test_instructions_match_the_search_configuration(monkeypatch):
 
     monkeypatch.setattr(luma, "settings", replace(luma.settings, web_search_enabled=False))
     disabled = luma.instructions(None, None)
-    assert "do not have tools for weather or the web" in disabled
+    assert "cannot check online right now" in disabled
+    assert "yet" not in disabled
     assert "WEB SEARCH" not in disabled
 
 

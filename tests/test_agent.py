@@ -70,8 +70,9 @@ def test_agent_sees_tools_instructions_and_current_time(db):
     model = ScriptedModel([message("ok")])
     asyncio.run(Runner.run(build_agent(model), "hi", context=LumaContext(db=db)))
     sent = model.calls[0]
-    assert {t.name for t in sent["tools"]} >= {"last_seen", "add_person", "create_node", "run_read_query",
-                                                "look", "find_object", "describe_view"}
+    names = {t.name for t in sent["tools"]}
+    assert names >= {"last_seen", "add_person", "create_node", "run_read_query", "observe"}
+    assert not names & {"look", "find_object", "describe_view"}
     assert "You are Luma" in sent["instructions"] and "Current local time:" in sent["instructions"]
 
 

@@ -3,7 +3,6 @@
 ``observe`` answers about what is in front of the user and never writes. The
 agent can then call ``remember_observation`` when the question or the facts make
 it worth keeping; only that tool persists a frame and builds graph evidence.
-Older look/find_object/describe_view names remain as answer-only aliases.
 """
 from __future__ import annotations
 
@@ -28,7 +27,7 @@ from backend.app.vision.identity import (EnrolledSample, IdentityMatch, Identity
                                           match_identities)
 from backend.app.vision.memory_service import ObservedFrame
 from backend.app.vision.models import (DetectedObject, Frame, IdentityHint, MemoryCandidate,
-                                       SceneAnalysis, SceneObject, SpatialRelation, TextObservation)
+                                       SceneAnalysis, SpatialRelation, TextObservation)
 from backend.app.vision.perception import describe
 from backend.app.vision.understanding import FrameUnderstanding
 
@@ -60,15 +59,6 @@ def _remember_evidence(ctx: RunContextWrapper[LumaContext], ids: list[str]) -> N
     for item in ids:
         if item not in ctx.context.evidence_ids:
             ctx.context.evidence_ids.append(item)
-
-
-def _certainty(confidence: float) -> str:
-    """A word the model can use instead of a number; see the agent instructions."""
-    if confidence >= 0.85:
-        return "certain"
-    if confidence >= 0.75:
-        return "fairly sure"
-    return "not sure"
 
 
 def _observations(value) -> list[IdentityObservation]:
@@ -124,7 +114,7 @@ def _recognize(ctx: RunContextWrapper[LumaContext], frame: CurrentFrame,
 
 
 def _where(box) -> str:
-    """Coarse position for spoken answers, matching find_object's wording."""
+    """Coarse position for spoken answers."""
     return "left" if box.cx < 0.4 else "right" if box.cx > 0.6 else "ahead"
 
 
@@ -314,21 +304,19 @@ def _observe(ctx: RunContextWrapper[LumaContext], question: str | None = None,
 def observe(ctx: RunContextWrapper[LumaContext], question: str | None = None,
             focus: str | None = None, read_text: bool = False,
             recognize_identity: bool = False) -> dict:
-    """Look at the current frame and answer the user's question. This NEVER saves anything.
+    """Look closely at the current camera frame and answer a specific question. Never saves anything.
 
-    Use this for 'what is this?', 'describe this', 'read this', 'what do you see?'
-    and every other question that only needs an answer. Set read_text=True when the
-    user is asking about visible words, labels, signs, screens, documents or medicine.
-    Set recognize_identity=True only when the user asks who someone/something is, whether
-    it is a saved person/pet, or asks about a person/pet Luma may already know. It checks
-    only the identities the user explicitly introduced earlier; it never names a stranger.
-    When the user also wants to keep a fact, call remember_observation after this.
+    Use this when the background camera view is not enough to answer reliably: a closer look,
+    exact wording on a label, book, screen or document, or saved identity matching. OCR runs on
+    every observed frame and its text is included in the result. Set recognize_identity=True when
+    the user asks who someone is or whether you recognise them; it checks only identities the user
+    explicitly introduced earlier and never names a stranger. When the user also wants to keep a
+    fact, call remember_observation after this.
 
     Args:
-        question: The user's exact question, e.g. 'what is on the table?'.
-        focus: The named thing to look for, e.g. 'the mug', when there is one.
-        read_text: Kept for compatibility. OCR always runs when a frame is observed,
-            so visible text is available for labels, covers and screens.
+        question: What to find out about the frame, phrased from the user's question.
+        focus: The specific thing to look at, e.g. 'the mug', when the user named one.
+        read_text: Optional flag; local OCR already runs on every observe call.
         recognize_identity: Whether to compare the frame with saved local identities.
     """
     return _observe(ctx, question, focus, read_text=read_text,
@@ -362,7 +350,8 @@ def remember_observation(
         confidence: 0 to 1. Below 0.75 nothing is stored and one short question is returned.
         question: Only needed if observe() has not already run in this turn.
         focus: Only needed if observe() has not already run in this turn.
-        read_text: Whether to run local OCR so readable text can ground the memory.
+        read_text: Whether to run local OCR when saving without a prior observe call
+            (observe already includes OCR in what it saves for reuse).
     """
     frame, detections = _detections(ctx)
     if frame is None:
@@ -554,60 +543,3 @@ def forget_identity(ctx: RunContextWrapper[LumaContext], name: str,
                 db.write("MATCH (s:IdentitySample {id:$id}) DETACH DELETE s", {"id": row["id"]})
     return {"forgotten": True, "name": entity["name"], "kind": kind,
             "samples_removed": len(rows)}
-
-
-@luma_tool
-def look(ctx: RunContextWrapper[LumaContext], question: str | None = None) -> dict:
-    """Compatibility alias for observe(). Answer-only; prefer observe() in new calls.
-
-    Args:
-        question: What the user wants to know. Omit for a description.
-    """
-    return _observe(ctx, question)
-
-
-@luma_tool
-def find_object(ctx: RunContextWrapper[LumaContext], thing: str) -> dict:
-    """Compatibility alias for observing a named thing. Answer-only.
-
-    Args:
-        thing: What to look for, e.g. 'my glasses' or 'the mug'.
-    """
-    frame, detections = _detections(ctx)
-    if frame is None:
-        return {"error": "There is no camera frame available right now."}
-    needle = thing.strip().lower().replace("my ", "").replace("the ", "")
-    matches = [d for d in detections
-               if needle in d.label.lower() or d.label.lower() in needle]
-    if matches:
-        match = max(matches, key=lambda d: d.confidence)
-        where = ("to your left" if match.box.cx < 0.4 else
-                 "to your right" if match.box.cx > 0.6 else "ahead")
-        frame.question = f"Where is {thing}?"
-        analysis = SceneAnalysis(
-            description=f"{match.label} {where}.",
-            objects=[SceneObject(label=match.label, where=where, relation=match.relation,
-                                 confidence=match.confidence)],
-            evidence_ids=[match.id],
-        )
-        result = _finish(ctx, frame, detections, analysis)
-        return {"found": True, "label": match.label, "where": where,
-                "relation": match.relation, "confidence": round(match.confidence, 2),
-                "certainty": _certainty(match.confidence), **result}
-
-    question = f"Where is {thing}? If you see it, say exactly where it is."
-    result = _observe(ctx, question, focus=thing)
-    return {"found": None, **result,
-            "hint": "I could not match that to a detected box, so check before relying on it."}
-
-
-@luma_tool
-def describe_view(ctx: RunContextWrapper[LumaContext], style: str | None = None) -> dict:
-    """Compatibility alias for observe(). Answer-only.
-
-    Args:
-        style: Optional focus, e.g. 'landscape', 'painting', 'face', 'room'.
-    """
-    question = (f"Describe what you can see, focusing on {style}."
-                if style else _DEFAULT_QUESTION)
-    return _observe(ctx, question, focus=style)

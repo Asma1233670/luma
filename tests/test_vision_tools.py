@@ -60,8 +60,7 @@ def run(tool, context, /, **args):
 
 
 def test_tools_are_documented_and_registered():
-    assert set(TOOLS) == {"observe", "remember_observation", "enroll_identity", "forget_identity",
-                          "look", "find_object", "describe_view"}
+    assert set(TOOLS) == {"observe", "remember_observation", "enroll_identity", "forget_identity"}
     for tool in TOOLS.values():
         assert tool.description and "ctx" not in tool.params_json_schema["properties"]
 
@@ -101,11 +100,11 @@ def test_remember_observation_persists_once_and_reuses_the_observation():
     assert context.actions == ["observe", "remember_observation"]
 
 
-def test_look_asks_the_understanding_and_keeps_real_evidence_ids():
+def test_observe_asks_the_understanding_and_keeps_real_evidence_ids():
     cup = det("cup")
     understanding = FakeUnderstanding()
 
-    result = run("look", ctx(understanding, [cup]), question="what is on the table?")
+    result = run("observe", ctx(understanding, [cup]), question="what is on the table?")
 
     frame, detections, text_observations = understanding.calls[0]
     assert frame.question == "what is on the table?"
@@ -115,38 +114,8 @@ def test_look_asks_the_understanding_and_keeps_real_evidence_ids():
     assert result["evidence_ids"] == []  # understanding returned no ids; never invent any
 
 
-def test_find_object_answers_from_a_local_box_without_a_model_call():
-    understanding = FakeUnderstanding()
-    glasses = det("glasses", confidence=0.8, x=0.8)
-
-    result = run("find_object", ctx(understanding, [glasses]), thing="my glasses")
-
-    assert result["found"] is True
-    assert result["label"] == "glasses" and result["where"] == "to your right"
-    assert result["confidence"] == 0.8 and result["certainty"] == "fairly sure"
-    assert result["evidence_ids"] == [glasses.id]  # the local box is real evidence
-    assert understanding.calls == []
-
-
-def test_find_object_falls_back_to_the_understanding_for_unknown_labels():
-    understanding = FakeUnderstanding(SceneAnalysis(description="I think I see a vase."))
-
-    result = run("find_object", ctx(understanding), thing="the vase")
-
-    assert result["found"] is None and "check before relying on it" in result["hint"]
-    assert "vase" in understanding.calls[0][0].question
-    assert understanding.calls[0][2] == []
-
-
-def test_describe_view_passes_the_requested_focus():
-    understanding = FakeUnderstanding()
-    run("describe_view", ctx(understanding), style="painting")
-    assert "painting" in understanding.calls[0][0].question
-    assert understanding.calls[0][2] == []
-
-
 def test_no_frame_reports_a_plain_error():
-    result = run("look", ctx(FakeUnderstanding(), with_frame=False))
+    result = run("observe", ctx(FakeUnderstanding(), with_frame=False))
     assert result == {"error": "There is no camera frame available right now."}
 
 
@@ -154,7 +123,7 @@ def test_model_failure_falls_back_to_detector_words():
     cup = det("cup", x=0.2)
     understanding = FakeUnderstanding(error=RuntimeError("offline"))
 
-    result = run("look", ctx(understanding, [cup]))
+    result = run("observe", ctx(understanding, [cup]))
 
     assert result["description"] == "I can see a cup."
     assert "basic object detection" in result["uncertainty"]

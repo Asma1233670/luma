@@ -17,14 +17,13 @@ visual understanding.
   frame is answered honestly with “I can't see right now.”
 - **Visual analysis**: the shared model probes whether it accepts images, then
   answers about the frame in plain spoken sentences. The agent chooses between
-  answer-only `observe` (older `look`/`find_object`/`describe_view` names still
-  work) and `remember_observation` via `POST /agent/turn`; if the model is
-  unavailable, answers fall back to the detector's words.
+  answer-only `observe` and `remember_observation` via `POST /agent/turn`; if the
+  model is unavailable, answers fall back to the detector's words.
 - **Live frame stream + conversational turns**: the client keeps the camera
   live and pushes frames to `/agent/frame` (~2 fps). A spoken turn goes to
-  `/agent/voice` with a session id, and Luma uses the newest frame only if it
-  decides to observe. Observing never writes: a plain "what is this?" leaves no
-  frame, image or memory behind. `/agent/turn` still accepts typed text and an
+  `/agent/voice` with a session id, and Luma gets a background view of the newest
+  frame as context and can call `observe` for a closer look. Observing never
+  writes: a plain "what is this?" leaves no frame, image or memory behind. `/agent/turn` still accepts typed text and an
   explicitly uploaded image for the browser dev page and scripts.
 - **Spoken turns are the mobile input**: the **Talk** button records one short
   clip and posts it to `/agent/voice`. The omni model hears the audio directly —

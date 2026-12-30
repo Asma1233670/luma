@@ -122,6 +122,13 @@ def post_voice(client, data=b"fake-audio", suffix=".m4a", session_id=None):
 
 
 def test_voice_turn_sends_audio_and_answers(db, sample_png, monkeypatch):
+    from dataclasses import replace
+
+    from backend.app import llm as llm_module
+
+    # Pin the default regardless of a developer's local LUMA_ENABLE_THINKING in .env.
+    monkeypatch.setattr(llm_module, "settings",
+                        replace(llm_module.settings, enable_thinking=False))
     model = ScriptedModel(
         [tool_call("note_utterance", {"transcript": "what do you see?"}, "n1")],
         [tool_call("observe", {"question": "what do you see?"}, "c1")],
