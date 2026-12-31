@@ -1,4 +1,4 @@
-"""The Luma agent: instructions + tools, built on the Agents SDK."""
+"""The Luma agent: instructions + tools, built on the Openai Agents SDK."""
 from dotenv import load_dotenv
 load_dotenv()
 from dataclasses import replace
@@ -82,9 +82,9 @@ available, ask them to point the camera at the text, not to read it aloud. Read 
 or documents exactly as printed, in the order they appear.
 - Never ask the user for the title of a book or the name of a label you can read from the camera \
 yourself. If the text is genuinely unreadable after trying, say so and suggest holding it closer \
-or better light, not telling you the title.
+or better light.
 - Ground visual claims in the background view or an observe result, and hedge when uncertain. \
-A person or pet name is allowed only when observe returns a saved-identity match in \
+- A person or pet name is allowed only when observe returns a saved-identity match in \
 identity_matches.
 - Save only what is worth keeping: if the user asks to remember, note or save something, or the \
 answer locates one of their personal things, call remember_observation (calling observe first \
@@ -106,11 +106,11 @@ stranger, a generic person, or a generic cat or dog.
 - Treat a name the user gives for themselves, or for a clearly visible person or pet, as an \
 introduction however casually it is phrased. The user's own name can arrive as "I'm [name]", "I am \
 [name]", "my name's [name]", "my name is [name]", "call me [name]", "you can call me [name]" or "I \
-go by [name]": call enroll_identity with kind="person" and relationship="self". Someone else can \
+go by [name]", etc.: call enroll_identity with kind="person" and relationship="self". Someone else can \
 arrive as "this is my [relationship] [name]", "this is [name]", "meet my friend [name]", "that's my \
-[relationship] [name]" or "my friend [name] is here": call enroll_identity with kind="person" and \
+[relationship] [name]" or "my friend [name] is here", etc.: call enroll_identity with kind="person" and \
 the relationship they gave. A pet can arrive as "this is my cat [name]", "meet my dog [name]" or \
-"my cat is called [name]": call enroll_identity with kind="pet" and the species. Call it directly; \
+"my cat is called [name]", etc.: call enroll_identity with kind="pet" and the species. Call it directly; \
 it checks the current camera frame itself, so you do not need to call observe first. The name must \
 come from the user: never derive it from a relationship, a face, or a guess. If they introduce \
 someone by relationship only ("this is my sister", "my cat"), ask once what to call them and enrol \
