@@ -1,16 +1,14 @@
 """Browser test harness: the same live voice + camera loop as the phone.
 
 The page is served at the site root, so opening the backend is all it takes.
-/vision/dev is kept as an alias for old links and the API tests. While the
-camera is live it pushes frames to /agent/frame. Tapping Talk records one
-question and posts it to /agent/voice, so the browser and the phone use the
+While the camera is live it pushes frames to /agent/frame. Tapping Talk records
+one question and posts it to /agent/voice, so the browser and the phone use the
 exact same audio path. Luma answers out loud and listens again automatically.
 A small typed fallback stays for debugging and scripts.
 """
 from fastapi import APIRouter
 from fastapi.responses import HTMLResponse
 
-router = APIRouter(prefix="/vision", tags=["vision-dev"])
 home_router = APIRouter()
 
 _PAGE = """<!doctype html>
@@ -752,9 +750,4 @@ sendButton.addEventListener('click', async () => {
 
 @home_router.get("/", response_class=HTMLResponse, include_in_schema=False)
 async def home_page() -> str:
-    return _PAGE
-
-
-@router.get("/dev", response_class=HTMLResponse)
-async def dev_page() -> str:
     return _PAGE

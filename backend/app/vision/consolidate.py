@@ -16,15 +16,14 @@ from dataclasses import dataclass, field
 
 from backend.app.agent.tools.memory_tools import record_sighting_data
 from backend.app.db.client import LumaDB
-from backend.app.vision.models import Frame, MemoryCandidate, SceneAnalysis
+from backend.app.vision.models import Frame, MemoryCandidate
 
 log = logging.getLogger(__name__)
 
 STORE_CONFIDENCE = 0.85   # at or above: remember silently
 HEDGE_CONFIDENCE = 0.75   # at or above: remember, but speak with a light hedge
 
-# Only these candidates become Sightings. Reminders and uncategorised notes need
-# their own tools; storing them as generic objects would invent a fact.
+# Entity label each MemoryCandidate kind becomes (reminders/appointments have their own tools).
 _KIND_LABELS = {"sighting": "Object", "person": "Person", "pet": "Pet",
                 "place": "Place", "document": "Document"}
 
@@ -60,17 +59,13 @@ def _question(candidate: MemoryCandidate, thing: str | None) -> str:
     return f"Was that {thing}{suffix}?"
 
 
-def select_memories(analysis: SceneAnalysis, *, candidates: list[MemoryCandidate] | None = None
-                    ) -> tuple[list[MemoryItem], Consolidation]:
-    """Decide what is durable. Pure: no database writes, no frame persistence."""
+def select_memories(candidates: list[MemoryCandidate]) -> tuple[list[MemoryItem], Consolidation]:
+    """Decide which explicit candidates are durable. Pure: no database writes, no frame I/O."""
     result = Consolidation()
     items: list[MemoryItem] = []
-    for candidate in (candidates if candidates is not None else analysis.memories):
+    for candidate in candidates:
         thing = _thing(candidate)
         if not thing:
-            continue
-        if candidate.kind not in _KIND_LABELS:
-            log.debug("Skipping unsupported memory kind %r: %r", candidate.kind, candidate.text)
             continue
         if candidate.confidence < HEDGE_CONFIDENCE:
             result.questions.append(_question(candidate, thing))
@@ -104,11 +99,3 @@ def write_memories(db: LumaDB, items: list[MemoryItem], frame: Frame,
         stored.append({"id": written["sighting"]["id"], "thing": item.thing,
                        "confidence": candidate.confidence})
     return stored
-
-
-def consolidate(db: LumaDB, analysis: SceneAnalysis, frame: Frame,
-                *, evidence_image_id: str | None = None) -> Consolidation:
-    """Write confident candidates to the graph; return what the assistant should say."""
-    items, result = select_memories(analysis)
-    result.stored = write_memories(db, items, frame, evidence_image_id=evidence_image_id)
-    return result

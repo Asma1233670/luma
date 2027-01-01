@@ -4,7 +4,7 @@ import math
 import pytest
 from pydantic import ValidationError
 
-from backend.app.vision.models import Box, LookResponse, SceneAnalysis, SceneObject
+from backend.app.vision.models import Box, SceneAnalysis, SceneObject
 
 
 def test_box_from_list_normalises_out_of_range_values():
@@ -37,17 +37,7 @@ def test_scene_analysis_rejects_out_of_range_confidence():
 
 def test_scene_analysis_defaults():
     scene = SceneAnalysis(description="A room.")
-    assert scene.objects == [] and scene.memories == [] and scene.evidence_ids == []
-
-
-def test_look_response_round_trip(sample_png):
-    frame = {"id": "f1", "uri": "memory://frames/f1", "question": "what is this?"}
-    analysis = {"description": "A mug.", "objects": [{"label": "cup", "confidence": 0.9}]}
-    response = LookResponse.model_validate({
-        "frame": frame, "frame_uri": "frames/x.jpg", "analysis": analysis, "detections": [],
-    })
-    assert response.frame.id == "f1"
-    assert response.analysis.objects[0].label == "cup"
+    assert scene.objects == [] and scene.visible_text == [] and scene.evidence_ids == []
 
 
 def test_box_finite_validator_rejects_infinity():

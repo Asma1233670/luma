@@ -65,8 +65,7 @@ and set the app's URL field to `http://192.168.100.133:8000`. The phone must be
 on the same Wi-Fi. The laptop can use the browser page below at the same time.
 
 **Computer only:** open `http://localhost:8000/` for the same live
-camera + **Talk** loop with no phone or port forwarding (`/vision/dev` also
-works).
+camera + **Talk** loop with no phone or port forwarding.
 
 ## What works now
 

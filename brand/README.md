@@ -1,100 +1,61 @@
 # Luma brand — warm orb
 
-A vector starting point for the Luma identity: a warm orb with three listening arcs.
-The image generator was unavailable when this concept was produced, so the mark is
-hand-built SVG rather than an AI raster. That is a better starting point for a logo
-anyway: it scales, stays crisp and can be refined in Figma or Illustrator.
+The visual identity of Luma: a warm amber orb with three listening arcs, paired with
+the tagline **"Seeing with you."** The orb is Luma's presence; the three arcs are
+listening and voice. The colors and type were chosen for warmth, high contrast, and
+readability. Vector sources (`.svg`) and matching raster exports (`.png`) live together
+in this folder.
 
-## Files
+## Logo and app assets
 
-| File | Use |
-|---|---|
-| `luma-mark.svg` | Primary mark, transparent, cream arcs for dark backgrounds |
-| `luma-mark-light.svg` | Same mark with dark arcs for light backgrounds |
-| `luma-logo.svg` | Horizontal lockup with the Luma wordmark, for dark |
-| `luma-logo-light.svg` | Horizontal lockup for light backgrounds |
-| `luma-app-icon.svg` | 1024×1024 rounded-square app icon |
-| `brand-board.html` | Open this in a browser to see mark, palette, type and UI direction |
+Each asset is provided as an SVG and a matching PNG. Default variants use warm cream
+arcs (`#F7F3EA`) on dark backgrounds; `*-light` variants use dark arcs (`#14181F`) on
+light backgrounds.
 
-## Preview
+| SVG source | PNG export | Size (SVG viewBox / PNG px) | Background | Contents |
+|---|---|---|---|---|
+| `luma-mark.svg` | `luma-mark.png` | 512×512 / 1024×1024 | Transparent | Primary mark alone, cream arcs for dark backgrounds |
+| `luma-mark-light.svg` | `luma-mark-light.png` | 512×512 / 1024×1024 | Transparent | Primary mark with dark arcs for light backgrounds |
+| `luma-logo.svg` | `luma-logo.png` | 760×260 / 760×260 | Transparent | Horizontal lockup: mark + "Luma" wordmark, cream for dark backgrounds |
+| `luma-logo-light.svg` | `luma-logo-light.png` | 760×260 / 760×260 | Transparent | Horizontal lockup with dark mark and wordmark for light backgrounds |
+| `luma-app-icon.svg` | `luma-app-icon.png` | 1024×1024 / 1024×1024 | Solid midnight, rounded square | Luma's app icon |
+| `luma-splash.svg` | `luma-splash.png` | 1080×1920 / 1080×1920 | Solid midnight `#0B0D10` | Splash screen with centered mark, "Luma" wordmark, and "SEEING WITH YOU" tagline |
 
-Open `brand-board.html` in a browser. It uses the local SVG files, so keep the
-folder together. The Google Fonts link is optional; the page falls back to system
-fonts when offline.
+## Previews
 
-## Design rules
+These preview PNGs show each asset rendered on its matching background color.
 
-- **Concept:** a warm light that listens. The orb is Luma’s presence; the three arcs
-  are listening and voice. No eye, cane or medical imagery.
-- **Palette:** midnight `#0B0D10`, surface `#14181F`, warm cream `#F7F3EA`,
-  amber `#FFB45C`, coral `#FF6B6B`, muted `#9AA4B2`.
-- **Type:** Atkinson Hyperlegible for body and answers; Manrope for headings and
-  controls. Both are chosen for low-vision readability.
-- **Accessibility:** 56–64 dp touch targets, 4.5:1 contrast, no colour-only state,
-  large answer type (24–32 sp), reduced-motion support.
-- **Logo:** keep the mark monochrome-tested at 24 px and 512 px. Convert the
-  wordmark to outlines before exporting final assets.
+| File | Size (px) | Background |
+|---|---|---|
+| `preview-mark.png` | 512×512 | Midnight `#0B0D10` |
+| `preview-mark-light.png` | 512×512 | Warm cream `#F7F3EA` |
+| `preview-logo.png` | 760×260 | Midnight `#0B0D10` |
+| `preview-logo-light.png` | 760×260 | Warm cream `#F7F3EA` |
+| `preview-app-icon.png` | 512×512 | Midnight `#0B0D10` |
 
-## AI prompts (for Nano Banana Pro, Midjourney or Ideogram)
+## Brand board
 
-Use these to explore raster variations, then vectorize the best one. AI text is
-unreliable, so generate the symbol only and typeset “Luma” yourself.
+`brand-board.html` is a visual overview of the identity: the mark and horizontal
+lockups on dark and light backgrounds, the app icon and splash screen, the palette,
+the typography, and the voice-first home screen design. It displays the local SVG
+files from this folder and uses system font fallbacks when offline.
 
-### Master prompt
+## Palette
 
-```text
-Create a minimal flat vector logo mark for "Luma", a warm AI companion app for
-visually impaired people. A soft warm amber orb with three thin concentric
-listening arcs, suggesting a friendly presence that listens and sees. Deep midnight
-background #0B0D10, warm amber #FFB45C, coral #FF6B6B, warm cream #F7F3EA.
-Centered emblem, generous negative space, simple geometric shapes, high contrast,
-crisp at small sizes. No text, no letters, no mockup, no 3D, no photorealism,
-no eye, no flashlight, no medical cross, no disability clichés, no busy detail.
-Square 1:1.
-```
+| Name | Hex | Where it appears in Luma |
+|---|---|---|
+| Midnight | `#0B0D10` | Dark background, app icon, and splash screen |
+| Surface | `#14181F` | Dark cards and surfaces; mark arcs on light backgrounds |
+| Warm cream | `#F7F3EA` | Light background; mark arcs and wordmark on dark backgrounds |
+| Amber | `#FFB45C` | The warm orb at the center of the mark |
+| Coral | `#FF6B6B` | Warm secondary accent |
+| Muted | `#9AA4B2` | Secondary text and the "SEEING WITH YOU" tagline |
 
-### Variations
+## Typography
 
-```text
-A single warm amber orb with three thin cream arcs radiating from its upper edge,
-deep midnight background, flat vector, centered, lots of negative space, calm and friendly.
-```
+- **Atkinson Hyperlegible** — used in Luma for body text, spoken answers, and the
+  "Luma" wordmark, chosen for its legibility.
+- **Manrope** — used for headings, controls, and the "SEEING WITH YOU" tagline.
 
-```text
-A warm amber orb with a soft coral inner glow and three concentric cream listening arcs,
-deep midnight background, minimal geometric logo, centered, elegant and simple.
-```
-
-```text
-A ring of warm light with a glowing amber core and three thin listening arcs,
-deep midnight background, flat vector, modern and precise, generous negative space.
-```
-
-```text
-Two soft overlapping orbs, amber and coral, forming a warm eclipse with three thin
-listening arcs, deep midnight background, minimal flat vector logo, friendly and calm.
-```
-
-### App icon
-
-```text
-App icon, rounded square, centered warm amber orb with three thin listening arcs,
-deep midnight background, flat vector, high contrast, no text, no mockup,
-generous safe margins, 1024x1024.
-```
-
-### Negative prompt
-
-```text
-no text, no letters, no words, no watermark, no mockup, no 3D, no photorealism,
-no eye, no flashlight, no cane, no wheelchair, no medical cross, no brain,
-no robot face, no clutter, no thin fragile lines, no low contrast
-```
-
-## Next steps
-
-1. Compare the SVG mark with 2–3 AI variations; pick the simplest silhouette.
-2. Refine the curves and spacing in Figma or Illustrator.
-3. Convert the wordmark to outlines and export SVG + PNG at 24, 48, 512 and 1024 px.
-4. Apply the palette and type to the mobile home screen and the browser viewer.
-5. Test the mark in monochrome, on dark and light, and at 24 px.
+In the logo and splash SVGs the wordmark is live text set in Atkinson Hyperlegible
+(with Manrope and Segoe UI fallbacks); the PNG exports have the type rendered.

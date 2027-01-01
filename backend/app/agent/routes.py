@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from PIL import Image
 from pydantic import BaseModel
 
-from backend.app.agent.audio import audio_format, has_speech, to_wav
+from backend.app.agent.audio import MAX_AUDIO_BYTES, audio_format, has_speech, to_wav
 from backend.app.agent.context import CurrentFrame, LumaContext
 from backend.app.agent.deps import get_agent
 from backend.app.agent.luma import FirstToolModel
@@ -86,7 +86,7 @@ class VoiceTurnResponse(TurnResponse):
 
 # A spoken clip is a few hundred kilobytes; the cap stops a stray upload from
 # filling memory. The clip is never written to disk.
-VOICE_MAX_BYTES = 6 * 1024 * 1024
+VOICE_MAX_BYTES = MAX_AUDIO_BYTES
 
 # The audio itself is the user's message; this text only frames it for the model.
 VOICE_PROMPT = "The user's message is the audio below. Listen to it, then handle the request."

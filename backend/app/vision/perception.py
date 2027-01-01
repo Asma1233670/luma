@@ -1,30 +1,7 @@
-"""Deterministic perception pass: detect boxes, derive geometry, describe plainly.
-
-Frame understanding can be injected for interpretation; the detection and graph
-layers stay the same either way.
-"""
+"""Plain spoken fallback summary built only from local object detections."""
 from __future__ import annotations
 
-import asyncio
-import io
-import logging
-from typing import Protocol
-
-from PIL import Image
-
-from backend.app.vision.understanding import FrameUnderstanding
-from backend.app.vision.detection.detector import Detector
-from backend.app.vision.detection.geometry import relate
-from backend.app.vision.models import (Frame, PerceptionResult, SceneAnalysis, SceneObject,
-                                        TextObservation)
-
-log = logging.getLogger(__name__)
-
-
-class Perception(Protocol):
-    async def perceive(self, frame: Frame, image: bytes,
-                       text_observations: list[TextObservation] | None = None) -> PerceptionResult: ...
-
+from backend.app.vision.models import SceneAnalysis
 
 _IRREGULAR = {"person": "people", "child": "children", "mouse": "mice"}
 
@@ -64,47 +41,3 @@ def describe(detections) -> SceneAnalysis:
     if len(groups) > 5:
         description += " There may be more."
     return SceneAnalysis(description=description, evidence_ids=ids)
-
-
-class DeterministicPerception:
-    def __init__(self, detector: Detector, understanding: FrameUnderstanding | None = None) -> None:
-        self.detector = detector
-        self.understanding = understanding
-
-    async def perceive(self, frame: Frame, image: bytes,
-                       text_observations: list[TextObservation] | None = None) -> PerceptionResult:
-        detections = await asyncio.to_thread(self.detector.detect, image)
-        relations = relate(detections)
-        for relation in relations:
-            detection = detections[relation.subject]
-            if detection.relation is None:
-                detection.relation = relation.phrase
-
-        with Image.open(io.BytesIO(image)) as picture:
-            frame.width, frame.height = picture.size
-
-        text_observations = text_observations or []
-        if self.understanding is None:
-            analysis = describe(detections)
-        else:
-            try:
-                analysis = await self.understanding.understand(frame, image, detections, text_observations)
-                if not analysis.objects:
-                    analysis.objects = [
-                        SceneObject(
-                            label=d.label,
-                            where="to your left" if d.box.cx < 0.4 else "to your right" if d.box.cx > 0.6 else "ahead",
-                            relation=d.relation,
-                            confidence=d.confidence,
-                        )
-                        for d in detections
-                    ]
-                    analysis.evidence_ids = [d.id for d in detections]
-                # When the model named objects, keep its grounded evidence only.
-            except Exception as exc:  # model unavailable: never fail the camera call
-                log.warning("Cloud vision failed, using local description: %s", exc)
-                analysis = describe(detections)
-                analysis.uncertainty = "I could only use basic object detection just now."
-        if text_observations and not analysis.visible_text:
-            analysis.visible_text = [obs.text for obs in text_observations if obs.text]
-        return PerceptionResult(frame=frame, detections=detections, relations=relations, analysis=analysis)

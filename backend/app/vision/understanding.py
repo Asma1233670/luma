@@ -33,33 +33,6 @@ class FrameUnderstanding(Protocol):
         """Interpret one frame and return a validated scene reading."""
 
 
-class StubUnderstanding:
-    """Fallback for when no model is configured.
-
-    It deliberately says it is not connected rather than inventing a scene.
-    Tests and development tools can inject their own FrameUnderstanding through
-    FastAPI dependency overrides.
-    """
-
-    def __init__(self, analysis: SceneAnalysis | None = None) -> None:
-        self._analysis = analysis
-
-    async def understand(self, frame: Frame, image: bytes,
-                         detections: list[DetectedObject] | None = None,
-                         text_observations: list[TextObservation] | None = None) -> SceneAnalysis:
-        if self._analysis is not None:
-            analysis = self._analysis.model_copy(update={"evidence_ids": [frame.id]})
-        else:
-            analysis = SceneAnalysis(
-                description="I received the picture, but image understanding is not connected yet.",
-                uncertainty="Model is not configured in this build.",
-                evidence_ids=[frame.id],
-            )
-        if text_observations:
-            analysis.visible_text = [obs.text for obs in text_observations if obs.text]
-        return analysis
-
-
 # A 64x64 PNG. Some proxies reject 1x1 images as invalid vision input, so the
 # capability probe uses a normal-sized image rather than a minimal PNG header.
 def _probe_png() -> str:
@@ -145,13 +118,7 @@ def _prompt(frame: Frame, detections: list[DetectedObject],
         "read it clearly and do not guess. "
         "Return ONLY a JSON object with these keys: description (string), objects (array of "
         "{label, where, relation, confidence}), visible_text (array of strings), "
-        "memories (array of {kind, text, thing, place, context, confidence}, where thing is the "
-        "object/person/place name and place is where it was seen — use null when unknown; "
-        "kind one of sighting/person/pet/place/document/reminder/other), uncertainty (string or null), "
-        "evidence_ids (array of strings). Leave memories empty for answer-only questions such as "
-        "'what is this?', 'what do you see?' or 'read this'. Only include a durable fact when the "
-        "user explicitly asks to remember or locate one of their personal things; never include "
-        "a guess."
+        "uncertainty (string or null), evidence_ids (array of strings)."
     )
 
 
@@ -189,10 +156,9 @@ def _confidence(value: object) -> float:
 
 
 def _normalise(data: dict) -> dict:
-    for key in ("objects", "memories"):
-        for item in data.get(key) or []:
-            if isinstance(item, dict) and "confidence" in item:
-                item["confidence"] = _confidence(item["confidence"])
+    for item in data.get("objects") or []:
+        if isinstance(item, dict) and "confidence" in item:
+            item["confidence"] = _confidence(item["confidence"])
     return data
 
 
@@ -217,7 +183,7 @@ def _same_object(spoken: str, detected: str) -> bool:
 def _evidence_ids(analysis: SceneAnalysis, detections: list[DetectedObject]) -> list[str]:
     """Keep only detector boxes the model actually spoke about."""
     if not analysis.objects:
-        return [d.id for d in detections]  # perception will fill in detector wording
+        return [d.id for d in detections]  # fall back to detector boxes if no objects were listed
     grounded: list[str] = []
     for spoken in analysis.objects:
         for detection in detections:

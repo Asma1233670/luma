@@ -106,8 +106,8 @@ uvicorn backend.app.main:app --reload --host 0.0.0.0
 
 Check it: `curl http://localhost:8000/vision/health`
 
-Open `http://localhost:8000/` to use the whole experience on a computer
-(`/vision/dev` still works as an alias). The camera stays live and pushes frames in the background; the same
+Open `http://localhost:8000/` to use the whole experience on a computer.
+The camera stays live and pushes frames in the background; the same
 **Talk** flow as the phone records one question, posts it to `/agent/voice`, and
 speaks the answer. It then listens again automatically, and only boxes the
 vision model confirmed are drawn; unconfirmed detector guesses stay hidden and

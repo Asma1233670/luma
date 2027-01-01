@@ -11,7 +11,7 @@ from backend.app.agent.deps import get_agent
 from backend.app.agent.luma import build_agent
 from backend.app.main import app
 from backend.app.vision.deps import get_understanding, get_db, get_detector, get_frame_store
-from backend.app.vision.models import Box, DetectedObject, MemoryCandidate, SceneAnalysis
+from backend.app.vision.models import Box, DetectedObject, SceneAnalysis
 
 
 class ScriptedModel(Model):
@@ -46,12 +46,12 @@ class FakeDetector:
 
 
 class FakeUnderstanding:
-    def __init__(self, memories=None):
-        self.calls, self.memories = [], memories or []
+    def __init__(self):
+        self.calls = []
 
     async def understand(self, frame, image, detections=None, text_observations=None):
         self.calls.append((frame, image, detections, text_observations))
-        return SceneAnalysis(description="I can see a cup.", memories=self.memories,
+        return SceneAnalysis(description="I can see a cup.",
                              evidence_ids=[d.id for d in (detections or [])])
 
 
@@ -69,8 +69,8 @@ def tool_outputs(call):
             if isinstance(item, dict) and item.get("type") == "function_call_output"]
 
 
-def make_client(db, model, memories=None):
-    understanding = FakeUnderstanding(memories)
+def make_client(db, model):
+    understanding = FakeUnderstanding()
     frames = MemoryFrameStore()
     agent_routes._HISTORIES.clear()
     app.dependency_overrides[get_db] = lambda: db
@@ -82,11 +82,9 @@ def make_client(db, model, memories=None):
 
 
 def test_turn_with_frame_lets_the_agent_observe(db, sample_png):
-    memories = [MemoryCandidate(kind="sighting", text="cup on the table", thing="cup",
-                                place="table", confidence=0.95)]
     model = ScriptedModel([tool_call("observe", {"question": "what do you see?"}, "c1")],
                           [message("I can see a cup.")])
-    client, understanding, frames = make_client(db, model, memories)
+    client, understanding, frames = make_client(db, model)
     try:
         response = client.post(
             "/agent/turn",
@@ -107,7 +105,7 @@ def test_turn_with_frame_lets_the_agent_observe(db, sample_png):
     assert [d.label for d in detections] == ["cup"]
     assert text_observations == []
     assert json.loads(tool_outputs(model.calls[1])[-1])["description"] == "I can see a cup."
-    assert frames.saved == []  # observing answers only; even a confident guess is not saved
+    assert frames.saved == []  # observing answers only; nothing is written
     assert db.read("MATCH (i:Image) RETURN count(i) AS n")[0]["n"] == 0
     assert db.read("MATCH (s:Sighting) RETURN count(s) AS n")[0]["n"] == 0
 
@@ -138,15 +136,13 @@ def test_memory_only_turn_never_stores_the_attached_frame(db, sample_png):
 
 
 def test_turn_can_observe_and_remember_in_one_visit(db, sample_png):
-    memories = [MemoryCandidate(kind="sighting", text="mug on the table", thing="mug",
-                                place="table", confidence=0.91)]
     model = ScriptedModel(
         [tool_call("observe", {"question": "what is this?"}, "c1")],
         [tool_call("remember_observation", {"thing": "keys", "place": "hall",
                                             "context": "on the hall table"}, "c2")],
         [message("That is a cup. I'll remember the keys in the hall.")],
     )
-    client, _, frames = make_client(db, model, memories)
+    client, _, frames = make_client(db, model)
     try:
         response = client.post(
             "/agent/turn",

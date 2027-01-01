@@ -102,9 +102,9 @@ class SceneObject(BaseModel):
 
 
 class MemoryCandidate(BaseModel):
-    """A fact the model noticed, ready for confidence-gated verification and storage."""
+    """A durable fact to keep from a frame, gated by confidence before storage."""
 
-    kind: Literal["sighting", "person", "pet", "place", "document", "reminder", "other"]
+    kind: Literal["sighting", "person", "pet", "place", "document"]
     text: str
     confidence: float = Field(ge=0, le=1)
     thing: str | None = None   # object/person/place name, extracted from the frame
@@ -128,7 +128,6 @@ class SceneAnalysis(BaseModel):
     description: str
     objects: list[SceneObject] = Field(default_factory=list)
     visible_text: list[str] = Field(default_factory=list)  # OCR-backed evidence
-    memories: list[MemoryCandidate] = Field(default_factory=list)
     uncertainty: str | None = None
     evidence_ids: list[str] = Field(default_factory=list)
 
@@ -141,21 +140,3 @@ class SpatialRelation(BaseModel):
     object: int
     flip: bool = False  # graph edge runs object -> subject (used for "right of")
     phrase: str         # what the assistant can say: "on the dining table"
-
-
-class PerceptionResult(BaseModel):
-    """Output of the deterministic pass, before any multimodal interpretation."""
-
-    frame: Frame
-    detections: list[DetectedObject]
-    relations: list[SpatialRelation]
-    analysis: SceneAnalysis
-
-
-class LookResponse(BaseModel):
-    """One frame and its interpretation, returned to the mobile client."""
-
-    frame: Frame
-    frame_uri: str
-    analysis: SceneAnalysis
-    detections: list[DetectedObject]

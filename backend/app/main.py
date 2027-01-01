@@ -12,7 +12,6 @@ from backend.app.agent.deps import close_agents
 from backend.app.agent.routes import router as agent_router
 from backend.app.agent.tts import router as tts_router, warm_speech
 from backend.app.vision.dev_page import home_router
-from backend.app.vision.dev_page import router as dev_router
 from backend.app.vision.routes import router as vision_router
 from viz.server import mount_viz
 
@@ -31,5 +30,4 @@ app.include_router(home_router)  # /: the live voice + camera page
 app.include_router(vision_router)
 app.include_router(agent_router)
 app.include_router(tts_router)
-app.include_router(dev_router)  # /vision/dev: kept as an alias for the same page
 mount_viz(app)  # the same single viewer, on the same port

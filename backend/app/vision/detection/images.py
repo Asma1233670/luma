@@ -15,14 +15,6 @@ MAGIC = {
 }
 
 
-def suffix_for_image(data: bytes) -> str | None:
-    """File suffix for raw frame bytes, or None if they are not a supported image."""
-    for content_type, suffix in ALLOWED_TYPES.items():
-        if MAGIC[content_type](data):
-            return suffix
-    return None
-
-
 def normalize_image(data: bytes, suffix: str) -> bytes:
     """Apply EXIF rotation so detection boxes and phone preview coordinates agree.
 

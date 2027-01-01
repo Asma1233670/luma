@@ -215,7 +215,7 @@ def _finish(ctx: RunContextWrapper[LumaContext], frame: CurrentFrame,
 
     remembered = 0
     if remember and ctx.context.service is not None:
-        _, memory = ctx.context.service.remember(observed, candidates=candidates)
+        _, memory = ctx.context.service.remember(observed, candidates=candidates or [])
         remembered = len(memory.stored)
         if memory.questions:
             analysis.uncertainty = memory.questions[0]  # ask once, briefly

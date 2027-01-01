@@ -10,7 +10,6 @@ from backend.app.vision.understanding import FrameUnderstanding, ModelUnderstand
 from backend.app.vision.detection.detector import Detector, YoloDetector
 from backend.app.vision.ocr.rapid import RapidTextReader
 from backend.app.vision.ocr.reader import TextReader
-from backend.app.vision.perception import DeterministicPerception, Perception
 from backend.app.vision.store import DiskFrameStore, FrameStore
 from backend.app.vision.identity.reader import IdentityReader, LocalIdentityReader
 from backend.app.vision.identity.store import DiskIdentityStore, IdentityStore
@@ -50,7 +49,3 @@ def get_identity_reader() -> IdentityReader:
 @lru_cache(maxsize=1)
 def get_identity_store() -> IdentityStore:
     return DiskIdentityStore(settings.identities_dir)
-
-
-def get_perception() -> Perception:
-    return DeterministicPerception(get_detector(), get_understanding())

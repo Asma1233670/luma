@@ -62,7 +62,7 @@ def _recent_sighting_id(db: LumaDB, thing_id: str, place_id: str | None, when: d
 
 
 def ensure_self(db: LumaDB) -> None:
-    """The user is a Person node with a fixed id, so 'my sister' uses the same pattern as everything else."""
+    """The user is a Person node with a fixed id. This is created on first use of any memory tool."""
     now = base.utcnow()
     db.write("MERGE (n:Entity:Person {id:$id}) ON CREATE SET n.name='Me', n.created_at=$now, n.updated_at=$now",
              {"id": SELF_ID, "now": now})

@@ -34,10 +34,10 @@ class FrameMemoryService:
         self.db = db
         self.frames = frames
 
-    def remember(self, observed: ObservedFrame, *, candidates: list[MemoryCandidate] | None = None
+    def remember(self, observed: ObservedFrame, *, candidates: list[MemoryCandidate]
                  ) -> tuple[str, Consolidation]:
         """Persist only if there is something durable. Return URI plus what to say."""
-        items, result = select_memories(observed.analysis, candidates=candidates)
+        items, result = select_memories(candidates)
         if not items:
             # Answer-only observation: no JPEG, no Image, no Detection nodes.
             return observed.frame.uri, result

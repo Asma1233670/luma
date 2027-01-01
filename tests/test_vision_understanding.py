@@ -47,7 +47,6 @@ def reply(**overrides):
         "description": "A cup on the table.",
         "objects": [{"label": "cup", "where": "ahead", "confidence": 0.9}],
         "visible_text": [],
-        "memories": [],
         "uncertainty": None,
         "evidence_ids": ["made-up-id"],
     }
